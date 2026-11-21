@@ -1,0 +1,100 @@
+"""vinyl-data: download Discogs dumps and build the SQLite database.
+
+    vinyl-data list                      # dumps available this year
+    vinyl-data download [--date D]       # fetch + verify (default: latest)
+    vinyl-data build [--date D]          # parse into data/db/discogs_D.sqlite
+    vinyl-data update                    # download + build latest, repoint current
+    vinyl-data stats [DB]
+"""
+
+from __future__ import annotations
+
+import argparse
+import sqlite3
+import sys
+from pathlib import Path
+
+from . import download as dl
+from .build import KINDS, build
+
+DATA = Path("data")
+DUMPS = DATA / "dumps"
+DBS = DATA / "db"
+CURRENT = DBS / "current.sqlite"
+
+
+def _date(args) -> str:
+    return args.date or dl.latest_date()
+
+
+def cmd_list(args) -> None:
+    for date, files in dl.list_dumps(args.year).items():
+        print(date, " ".join(sorted(f.kind for f in files)))
+
+
+def cmd_download(args) -> None:
+    date = _date(args)
+    print(f"Dump {date} -> {args.dumps / date}")
+    dl.download(date, args.dumps / date, tuple(args.kinds))
+
+
+def _point_current(db: Path) -> None:
+    CURRENT.unlink(missing_ok=True)
+    CURRENT.symlink_to(db.name)
+    print(f"{CURRENT} -> {db.name}")
+
+
+def cmd_build(args) -> None:
+    date = _date(args)
+    out = args.out or DBS / f"discogs_{date}.sqlite"
+    build(args.dumps / date, date, out, workers=args.workers, limit=args.limit,
+          kinds=tuple(args.kinds), fts=not args.no_fts)
+    print(f"Built {out}")
+    if args.out is None and args.limit is None:
+        _point_current(out)
+
+
+def cmd_update(args) -> None:
+    cmd_download(args)
+    cmd_build(args)
+
+
+def cmd_stats(args) -> None:
+    con = sqlite3.connect(f"file:{args.db}?mode=ro", uri=True)
+    for k, v in con.execute("SELECT key, value FROM meta ORDER BY key"):
+        print(f"{k:16} {v}")
+    vinyl = con.execute("SELECT count(*) FROM releases WHERE is_vinyl = 1").fetchone()[0]
+    print(f"{'vinyl_releases':16} {vinyl}")
+
+
+def main(argv: list[str] | None = None) -> None:
+    p = argparse.ArgumentParser(prog="vinyl-data", description=__doc__,
+                                formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    s = sub.add_parser("list")
+    s.add_argument("--year", type=int)
+    s.set_defaults(fn=cmd_list)
+
+    for name, fn in (("download", cmd_download), ("build", cmd_build), ("update", cmd_update)):
+        s = sub.add_parser(name)
+        s.add_argument("--date", help="YYYYMMDD (default: latest complete dump)")
+        s.add_argument("--dumps", type=Path, default=DUMPS)
+        s.add_argument("--kinds", nargs="+", choices=KINDS, default=list(KINDS))
+        if name != "download":
+            s.add_argument("--out", type=Path)
+            s.add_argument("--workers", type=int)
+            s.add_argument("--limit", type=int, help="stop each file after ~N records (testing)")
+            s.add_argument("--no-fts", action="store_true")
+        s.set_defaults(fn=fn)
+
+    s = sub.add_parser("stats")
+    s.add_argument("db", nargs="?", type=Path, default=CURRENT)
+    s.set_defaults(fn=cmd_stats)
+
+    args = p.parse_args(argv)
+    args.fn(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
