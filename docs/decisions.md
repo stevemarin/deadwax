@@ -1,0 +1,109 @@
+# Decisions and their history
+
+Why the rules in `CLAUDE.md` exist: what was decided, when, and the real-data findings or
+failed approaches behind each one. `CLAUDE.md` holds the current rules; this file holds the
+reasons. When a decision changes, add a dated entry here rather than rewriting the old one.
+
+## Data
+
+- **Full Discogs XML dump, not the API.** The dump is CC0, so commercial use is fine, and
+  the owner has other plans for the data beyond this app. That's why the DB keeps
+  everything, not just vinyl/matching fields, and why `make thin` produces a separate
+  serving copy instead of trimming the main build.
+- **No live Discogs data.** Marketplace prices and community ratings exist only in the
+  Discogs API. The owner doesn't want them in the product: no price feed, and "rarity" is
+  worked out from the dump only (how many pressings exist, earliest pressing). Values are
+  typed by the user.
+- **OAuth import is the one exception** (2026-11-20). Reading a user's own collection and
+  wantlist release ids is allowed so people can bring an existing Discogs catalogue in.
+  Everything else about those releases resolves from the dump. Endpoint shapes come from
+  python3-discogs-client because discogs.com refuses automated reads of its docs.
+- **"How many people own it" weighting: not doing.** It would need the live API, and it
+  would favour common pressings over the rare ones people most want identified.
+- **Two databases.** The Discogs DB is rebuilt monthly and must never touch the user's
+  records; the collection must survive every rebuild. Postgres was added for Phase 1
+  (many users writing at once, managed backups, the future sync target); SQLite stays for
+  single-user use and tests, so all collection SQL is written to run on both.
+
+## Matching
+
+- **Barcodes aren't primary.** They exist only on ~1980+ records, and most of the owner's
+  collection predates them.
+- **Runouts decide pressings.** Pressings of one album usually share the catalog number
+  and most of the matrix, so the shared tokens say nothing about _which_ pressing it is.
+  The lacquer suffix, mastering marks (STERLING, MASTERDISK), plant marks and symbols do.
+- **Two-pass scoring** — real-data bug that caused it: computing "what differs" over all
+  ~200 retrieved records (many unrelated) made nearly every word look distinctive;
+  "deep groove" scored for every Kind of Blue pressing. Restricting it to the contenders
+  (within 15 pts on basics) fixed that.
+- **Heavy ties are expected.** Abbey Road PCS 7088 has 30+ UK pressings at the same score
+  on basics. Questions narrow them. Ties sort earliest year first (see review: this
+  biases toward the most valuable answer and is open for change).
+- **Groups, not deduplication.** On real data, Abbey Road PCS 7088 has 108 vinyl entries;
+  35 share their runouts with another entry, and 14 list only "YEX 749 / YEX 750" and
+  differ by country (India, Korea, Israel, Peru…). They're entries without the lacquer
+  suffix, not duplicates, so they're folded into groups and never deleted.
+
+## Claude
+
+- **Questions from the data, not the model** (2026-11-20). There used to be a Claude
+  comparison step that wrote disambiguation questions from each candidate's Discogs entry,
+  with photo-region crops. Its questions were often about differences that were just
+  missing data, or details nobody could check on the record in hand. Computing questions
+  from the data means every option maps to real entries. The step and its crops were
+  removed.
+- **Read once, match locally** (2026-11-20). Claude runs only in the photo phase: box
+  detection, then one request that reads every new record's covers. Matching, typed
+  runouts and answering questions then cost nothing per run, and the cost per record is
+  predictable enough to price plans from.
+- **Haiku first** (2026-11-20). The owner chose `claude-haiku-5-5` for reading, to be
+  evaluated on real records; Opus 5.5 is the step up if Haiku struggles. Haiku doesn't
+  support server-side refusal fallbacks and rejects a fallback list, hence
+  `extract.fallback_params`.
+- **AI consent** is required before any photo goes to Anthropic: App Store guideline
+  5.1.2(i) requires disclosure and consent for sharing data with a third-party AI, and it's
+  good practice on the web.
+
+## Runouts
+
+- **Typed, not photographed** (2026-11-20). Dead wax rarely photographs well enough to
+  read, even with side lighting and the contrast-enhanced copy (`VINYL_RUNOUT_ENHANCE`,
+  still in `extract.py`). Typing with a symbol/stamp palette and suggestions from the
+  album's known runouts replaced runout photos. Runout photos and "better runout models"
+  (ideas.md medium 1) were tabled, not rejected — see the review for a proposed one-off
+  test.
+- **Noise tolerance.** People copying etchings swap look-alikes (0/O, 1/I/L, 5/S, 8/B),
+  drop or transpose characters, reorder parts and leave things out; Discogs entries are
+  just as uneven. The exception is short suffixes: '-1' vs '-2' is a different pressing,
+  not a typo, so no edits are tolerated there.
+
+## Photos
+
+- **Full-res kept** because crops and extraction need it; **metadata stripped** so no GPS
+  leaves the phone in a stored file.
+- **Crops never replace originals, and Claude reads originals**, so a bad crop can't hide
+  a detail. Box editing is by hand on the phone; suggestions should be tuned on real
+  photos.
+
+## Accounts and privacy
+
+- **Link and code in one email** (Phase 1). An iPhone home-screen app has its own cookies,
+  separate from Safari: tapping the link signs in Safari, not the app. The 6-digit code
+  works in the app. Sign in with Apple was planned for Phase 2.
+- **Only hashes stored** for tokens, codes and sessions; codes are salted per request so a
+  stolen copy of the table can't be checked against a precomputed list, and requests
+  expire in 15 minutes.
+- **Single-user mode stays** (`VINYL_AUTH=off`) while accounts are built, so the owner's
+  setup keeps working.
+- **Email provider** is picked before inviting anyone; codes go to the server log until
+  then.
+- **Soft deletes** (2026-11-20) so a future sync can pass deletes on instead of bringing
+  records back. Discogs `discogs_instance_id`s stay on tombstones so a re-import never
+  revives a deleted record.
+
+## Roadmap decisions from ideas.md (2026-11-20)
+
+- Done: "best X of N pressings" summary; one add flow for one or many records; typed
+  runouts with a symbol/stamp palette.
+- Tabled: runout photos; better runout models; recommendations; comparing with friends.
+- Not doing: owner-count weighting (above); Kubernetes (one server is enough).

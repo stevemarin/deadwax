@@ -1,10 +1,13 @@
 # CLAUDE.md
 
-Personal vinyl-collection app: photograph a record (front, back, labels, runouts),
-identify the exact Discogs release, keep it in your collection. Mobile-first web
-app used from an iPhone. Heading toward a sold product: web-first multi-user, then a
-Capacitor iOS app built on a Mac — see `docs/ROADMAP.md`. Until that phase there's no
-Mac/Xcode in the loop, so keep everything platform-neutral.
+Personal vinyl-collection app: photograph a record (covers, labels), type its runouts,
+identify the exact Discogs release, keep it in your collection. Mobile-first web app used
+from an iPhone. Heading toward a sold product: web-first multi-user, then a Capacitor iOS
+app built on a Mac — see `docs/ROADMAP.md`. Until that phase there's no Mac/Xcode in the
+loop, so keep everything platform-neutral.
+
+Why things are the way they are (dated decisions, real-data findings, what was tried and
+removed): `docs/decisions.md`. Open review findings: `docs/review-2026-11-20.md`.
 
 ## Layout
 
@@ -12,8 +15,9 @@ Mac/Xcode in the loop, so keep everything platform-neutral.
 src/vinyl/discogs/    Discogs monthly dump -> SQLite (download, parse, build, CLI `vinyl-data`)
 src/vinyl/api/        FastAPI app: collection store, photo handling, Discogs queries,
                       background identify jobs, PDF collection report (report.py)
-src/vinyl/identify/   photo -> release: barcodes (zxing) -> Claude extraction -> match/score
-                      -> Claude comparison of close candidates (one question at a time)
+src/vinyl/identify/   photos -> release: Claude reads covers once (extract, detect);
+                      barcodes (zxing) + reading + typed runouts -> match/score (local)
+                      -> pressing groups and questions from the Discogs data (pressings.py)
 web/                  Vite + React + TypeScript front-end (PWA-ish, iPhone home screen);
                       batch-scan queue in web/src/queue.ts (IndexedDB)
 tests/                pytest; fixtures are real dump samples + hand-written releases/masters
@@ -31,152 +35,134 @@ Use the Makefile (`make help` lists everything):
   A Claude Code hook (`.claude/hooks/check.sh`) formats each edited file and type-checks
   it (mypy for .py, tsc for web .ts/.tsx); fix what it reports. mypy still has known
   errors in older modules (match.py, images.py, barcodes.py, ...), so `make check` fails
-  until those are cleaned up.
+  until those are cleaned up. Prettier reformats Markdown: never start a wrapped line
+  with `+` or `-` (it becomes a list item).
 - `make dev` — API :8000 with reload + Vite :5173 with hot reload (proxies /api, /photos).
 - `make start` / `make stop` — background production server (builds web/dist, serves on :8000).
   `make start JOB=update` runs a data refresh alongside; `make status`, `make logs JOB=...`.
 - `make download` / `make build` / `make update` / `make sample LIMIT=...` — Discogs data.
 - `make thin` — serving copy of the Discogs DB for deployment (`discogs/thin.py`): vinyl
   releases and only the tables the app reads → `data/db/serving.sqlite`. Point the app at
-  it with `VINYL_DISCOGS`. The full DB stays the source of truth (other uses); a feature
-  that needs a dropped table adds it to `thin.KEEP`.
+  it with `VINYL_DISCOGS`. The full DB stays the source of truth; a feature that needs a
+  dropped table adds it to `thin.KEEP`.
 
-## Decisions (don't undo without asking)
+## Rules (don't undo without asking — reasons in docs/decisions.md)
 
-- **Data source is the full Discogs XML dump** (CC0), not the Discogs API — the user has
-  other plans for the data. Keep *everything* in the DB, not just vinyl/matching fields.
-- **No live Discogs data.** Marketplace prices and community ratings exist only in the
-  Discogs API, and the user doesn't want them; don't add API lookups or market-price fields.
-  The one exception (planned): Discogs OAuth to import a user's own collection/wantlist
-  release ids — everything else about those releases still resolves from the dump, and
-  matching never calls the API. Values are user-entered only (purchase price/value), never
-  fetched. The user's own metadata per item is their rating and the match certainty
-  (`identify/certainty.py`, set when a release is chosen, editable).
-- **Two databases.** `data/db/discogs_YYYYMMDD.sqlite` (rebuilt monthly, `current.sqlite`
-  symlink, read-only to the app) and the collection — Postgres when `VINYL_DATABASE_URL`
-  is set, else `data/collection.sqlite` (the user's records — never touched by rebuilds).
-  Keep them separate. Collection SQL goes through `api/db.py` and must run on both:
-  `?` placeholders, `{FLOAT}`/`{SERIAL_PK}` in DDL, `ON CONFLICT DO NOTHING` (not
-  `INSERT OR IGNORE`; after `INSERT … SELECT` add `WHERE true`), no SQLite-only features
-  (search is Python, see `store.search`). `make pg-migrate` copies SQLite → Postgres.
-- **Dumps contain no images.** Matching is identifier-based: catalog number, label,
-  artist/title, tracks, disc count, mono/stereo, runout/matrix strings, and pressing
-  details (label design, addresses, rights society) matched against Discogs release
-  notes/identifiers/companies. Barcodes help only for ~1980+ records — most of the
-  user's collection predates them, so never treat the barcode path as primary.
-- **Runouts decide pressings.** Pressings of one album usually share catno and most of
-  the matrix; `identify/match.py` scores runouts mainly on tokens that *differ between
-  candidates* (lacquer suffix, STERLING/MASTERDISK, plant marks, symbols).
-- **Two-pass scoring.** Pass 1 scores basics (catno, label, title, mono/stereo) to find
+### Data
+
+- **Source is the full Discogs XML dump** (CC0), not the Discogs API. Keep _everything_
+  in the DB, not just vinyl/matching fields.
+- **No live Discogs data**: no API lookups, marketplace prices or community ratings. The
+  one exception is the OAuth import of a user's own collection/wantlist release ids;
+  everything else resolves from the dump, and matching never calls the API. Values
+  (purchase price/value) are user-entered only. The user's own per-item metadata is their
+  rating and the match certainty (`identify/certainty.py`, set when a release is chosen,
+  editable).
+- **Two databases, kept separate.** Discogs: `data/db/discogs_YYYYMMDD.sqlite`
+  (`current.sqlite` symlink, read-only to the app). Collection: Postgres when
+  `VINYL_DATABASE_URL` is set, else `data/collection.sqlite` (never touched by rebuilds).
+- **Collection SQL runs on SQLite and Postgres**, through `api/db.py`: `?` placeholders,
+  `{FLOAT}`/`{SERIAL_PK}` in DDL, `ON CONFLICT DO NOTHING` (not `INSERT OR IGNORE`; after
+  `INSERT … SELECT` add `WHERE true`), no SQLite-only features (search is Python, see
+  `store.search`). `make pg-migrate` copies SQLite → Postgres.
+
+### Matching (`identify/`)
+
+- **Identifier-based** (dumps have no images): catalog number, label, artist/title,
+  tracks, disc count, mono/stereo, runout/matrix strings, and pressing details (label
+  design, addresses, rights society) against Discogs notes/identifiers/companies.
+  Barcodes help only ~1980+ — never treat the barcode path as primary.
+- **Runouts decide pressings**: `match.py` scores them mainly on tokens that _differ
+  between candidates_ (lacquer suffix, STERLING/MASTERDISK, plant marks, symbols).
+- **Two-pass scoring**: pass 1 scores basics (catno, label, title, mono/stereo) to find
   the contenders (within 15 pts of the best); "what differs" for runouts and pressing
-  details is computed within that group only. Computing it over all ~200 retrieved
-  records made nearly every word look distinctive (real-data bug: "deep groove" scored
-  for every Kind of Blue pressing). Real albums tie heavily on basics (Abbey Road
-  PCS 7088: 30+ UK pressings at the same score) — that's expected; questions narrow
-  them, ties sorted earliest-year first.
-- **Claude reads photos once; matching never calls it** (decided 2026-11-20). The model
-  only runs in the photo phase: box detection on the fronts photo, then ONE request
-  reading every new record's front + back cut-outs (`extract.extract_many`, ≤10 records
-  per request, cost shared across them in `api_calls`). The reading is stored on the
-  item (`identify.extraction`, `_read.photo_ids`). `service.identify` is local: barcodes
-  + stored reading + typed runouts → match → groups → questions. Claude reads again only
-  for `?read=true`: a label photo added because the covers had no text
-  (`covers.status == "needs_label"`; the queue decides with `read: "auto"`), or "read
-  them" on the record page for unread photos. `cover_guess` (recognised artwork on a
-  textless cover) is shown as a guess, never matched on.
-- **Questions come from the Discogs data, not the model** (`identify/pressings.py`;
-  the old Claude comparison step was removed — its questions were often about missing
-  data or details nobody could check). `groups` folds entries with the same catalog
-  number + runouts and says what differs (real data: 14 Abbey Road PCS 7088 entries list
-  only "YEX 749/750" and differ by country — incomplete, not duplicates; never delete
-  them). `next_question` picks the visible attribute that splits the contenders best:
-  label colour (parsed from notes), label name, country, the matrix-with-suffix per
-  side, stamps/symbols, visible format words. Entries that don't record an attribute
-  stay in every option. Answers narrow locally (`/answer`), "can't tell" moves on.
-- **Claude models**: the user chose to start with `claude-haiku-5-5` for reading
-  (`VINYL_EXTRACT_MODEL`, `VINYL_DETECT_MODEL`) and evaluate it; Opus 5.5 is the step up
-  if Haiku struggles. Photos labeled by role (and record, in a batch), structured output
-  via `output_config.format` (strict JSON schema). Server-side
-  refusal fallbacks are sent only for non-Haiku models (`extract.fallback_params`) —
-  Haiku has none and rejects a fallback list. Without `ANTHROPIC_API_KEY` the app runs
-  barcode-only. Model choice is the user's call; don't change it on your own.
-- **Photos**: stored full-res (needed for crops/extraction) + thumbnail, EXIF-rotated,
-  re-encoded **without metadata** (no GPS). One photo per role except
-  `gatefold`/`inner`/`insert`/`other`;
-  runouts are per side (`runout_a`..`runout_f`, like `label_a`..`label_f`).
-- **Crops** sit next to the original (`<id>_crop.jpg`, thumbnail from the crop), never
-  replace it, and **Claude always reads originals** so a bad crop can't hide a detail.
-  Extraction suggests crops (covers, labels) in the same call; a user crop (or "whole
-  photo") is `crop_locked` and suggestions never touch it. Box editing is by hand on
-  the phone — tune suggestions on real photos.
-- **Group photos** (several records in one shot): one Claude detection call
-  (`identify/detect.py`, logged as stage `detect`, not counted per record) suggests a box
-  per sleeve/label; the user fixes boxes; each box becomes a quick-mode draft whose
-  cut-out is its front (or label_a) photo. The backs photo (records flipped in place)
-  reuses the boxes: `back_group`/`back_boxes` → `back` (or `label_b`). Group originals
-  stay in `photos/_groups/`.
+  details is computed within that group only, never over all retrieved records. Heavy
+  ties on basics are expected; questions narrow them. Ties currently sort earliest year
+  first (under review).
+- **Runouts are typed, not photographed**: `items.runouts_json` ([{side, text}]), entered
+  with a symbol/stamp palette (`RunoutEntry`), joined to `Evidence.runouts` as (side,
+  text). **Assume they're noisy** (`runouts.py`): look-alikes fold
+  (`normalize.runout_fuzzy`), one edit per token tolerated but not on 1–2 char suffixes
+  ('-1' vs '-2' is a different pressing), order ignored, sides scored separately, an entry
+  with only the base matrix keeps partial credit. Retrieval tries the longest matrix
+  prefix first, then look-alike / transposed variants. `/runout-suggestions` offers the
+  album's known runouts while typing. Old runout photos still display.
+- **Questions come from the Discogs data, never the model** (`pressings.py`). `groups`
+  folds entries with the same catno + runouts and says what differs — they're incomplete
+  entries, not duplicates: never delete them. `next_question` picks the visible attribute
+  that best splits the contenders; entries that don't record an attribute stay in every
+  option. `/answer` narrows locally; "can't tell" moves on.
+- Results carry a **funnel** (`match.funnel`): "Showing best X of N pressings …".
 
-- **Capture modes**: quick (center label + runout, optional back) and full. Batch scan
-  is quick mode; records queue in IndexedDB and the server identifies them in the
-  background (`?background=true`, thread pool, `identify_state` on the item; runs left
-  queued/running resume on restart).
+### Claude
+
+- **Claude reads photos once; matching never calls it.** Box detection on the fronts
+  photo, then ONE request reading every new record's front and back cut-outs
+  (`extract.extract_many`, ≤10 records per request, cost shared in `api_calls`). The
+  reading is stored on the item (`identify.extraction`, `_read.photo_ids`).
+  `service.identify` is local (barcodes, the stored reading and typed runouts go to
+  match, groups, questions). Claude reads again only for `?read=true`: a label photo added
+  because `covers.status == "needs_label"` (the queue decides with `read: "auto"`), or
+  "read them" on the record page. `cover_guess` is shown as a guess, never matched on.
+- **Models are the user's call** — don't change them. Reading uses `claude-haiku-5-5`
+  (`VINYL_EXTRACT_MODEL`, `VINYL_DETECT_MODEL`); Opus 5.5 is the step up. Photos labeled
+  by role (and record, in a batch); structured output via `output_config.format` (strict
+  JSON schema). Refusal fallbacks only for non-Haiku models (`extract.fallback_params`):
+  Haiku rejects a fallback list. Without `ANTHROPIC_API_KEY` the app runs barcode-only.
 - **Every Claude call is logged** in `api_calls` (tokens + USD from `identify/costs.py`,
-  kept even when items are deleted). Settings → Scan costs shows per-record median/p95 by
-  mode; scan-plan prices come from these numbers. Update `costs.PRICES` when prices change.
-- **Your values are yours**: purchase price/date, value, Goldmine grades — typed by the
-  user, one currency per collection (settings table). The report says "documentation
-  report", never "certified"/"appraisal".
+  kept even when items are deleted); Settings → Scan costs shows median/p95 per record.
+  Update `costs.PRICES` when prices change.
+- **AI consent**: nothing goes to Anthropic without `users.ai_consent_at`
+  (`require_ai_consent` in app.py; background jobs re-check). 403
+  `{code: "ai_consent_required"}` → the UI shows `AiConsent`. Barcode-only needs no
+  consent. Any new Claude call must check it.
 
-- **Accounts** (Phase 1): passwordless email sign-in — one email with a link *and* a
-  6-digit code (an iPhone home-screen app has its own cookies, so the link signs in
-  Safari, not the app; the code works in the app). `api/accounts.py`, tables in the
-  collection DB; only hashes of tokens/codes/session ids stored. `VINYL_AUTH=off`
-  (default) = single-user: every request is the owner (`VINYL_OWNER_EMAIL`); records
-  from before accounts are adopted by the owner on start. Email goes to the server log
-  until a provider is chosen (`api/mail.py`). Sign in with Apple comes in Phase 2.
+### Photos and adding records
+
+- **Photos**: full-res + thumbnail, EXIF-rotated, re-encoded **without metadata** (no
+  GPS). One photo per role except `gatefold`/`inner`/`insert`/`other`; sides are
+  `label_a`..`label_f` (and legacy `runout_a`..`runout_f`).
+- **Crops** sit next to the original (`<id>_crop.jpg`, thumbnail from the crop), never
+  replace it; **Claude always reads originals**. Extraction suggests crops; a user crop
+  (or "whole photo") is `crop_locked` and suggestions never touch it.
+- **Group photos**: one detection call (`identify/detect.py`, stage `detect`, not counted
+  per record) suggests a box per sleeve/label; the user fixes boxes; each box becomes a
+  quick-mode draft with its cut-out as `front` (or `label_a`). The backs photo reuses the
+  boxes (`back_group`/`back_boxes` → `back` or `label_b`). Originals in `photos/_groups/`.
+- **One way to add records** (`/add`, pages/Scan.tsx): fronts photo → boxes → backs photo
+  → records created and read in one background request → per record: label (when the
+  covers weren't enough), other sides, inner sleeve / gatefold / fold-out, typed runouts
+  → queue uploads → local identify. `/items/:id/capture` only edits a record's photos.
+  The record page's search takes a pasted Discogs release link too.
+- **Capture modes**: quick and full; batch scan is quick. Records queue in IndexedDB; the
+  server identifies in the background (`?background=true`, thread pool, `identify_state`
+  on the item; queued/running jobs resume on restart).
+- **Your values are yours**: purchase price/date, value, Goldmine grades, one currency
+  per collection. The report says "documentation report", never "certified"/"appraisal".
+
+### Accounts, privacy, import
+
+- **Accounts**: passwordless email — one email with a link _and_ a 6-digit code (the code
+  is what works in the home-screen app). `api/accounts.py`; only hashes of tokens, codes
+  and session ids are stored. `VINYL_AUTH=off` (default) = single-user: every request is
+  the owner (`VINYL_OWNER_EMAIL`), who adopts pre-account records on start. Email goes to
+  the server log until a provider is chosen (`api/mail.py`).
 - **Every route takes `user: CurrentUser`** and checks ownership (`item_or_404`,
   `photo_or_404`, `group_meta`): someone else's record is a 404. Collection-wide store
-  queries take `user_id`. Photo files are served by an owner-checked route, not a
-  static mount.
-
-- **AI consent**: nothing goes to Anthropic without `users.ai_consent_at`
-  (`require_ai_consent` in app.py: identify, "can't tell" re-runs, group detection,
-  background jobs re-check). 403 `{code: "ai_consent_required"}` → the UI shows
-  `AiConsent`. Barcode-only reading needs no consent. Any new Claude call must check it.
+  queries take `user_id`. Photo files go through an owner-checked route, not a static
+  mount.
 - **Privacy promises are code**: `web/src/pages/Privacy.tsx` describes retention and
-  deletion as implemented (tombstones keep only id/owner/timestamps; account deletion
-  is a hard delete, the api_calls log is kept as user 'deleted'; expired sign-ins and
-  sessions are purged). Change one, change the other.
-
+  deletion as implemented (tombstones keep only id/owner/timestamps; account deletion is
+  a hard delete, `api_calls` kept as user 'deleted'; expired sign-ins and sessions
+  purged). Change one, change the other.
 - **Discogs import** (`api/discogs_account.py`): OAuth 1.0a (HMAC via oauthlib), read
   only: `/oauth/identity`, collection folder 0, wants. Tokens Fernet-encrypted
   (`VINYL_SECRET_KEY` or `data/secret.key`). Imported records: `source='discogs'`,
-  `verified_at` NULL until photos + identification pick a release (`audit_result`
-  confirmed/corrected). Re-imports skip known `discogs_instance_id`s — kept on tombstones
+  `verified_at` NULL until identification picks a release (`audit_result`
+  confirmed/corrected). Re-imports skip known `discogs_instance_id`s, kept on tombstones
   so a deleted record never comes back. Releases newer than the dump fall back to
-  Discogs' `basic_information`. Endpoint shapes come from python3-discogs-client
-  (discogs.com refuses automated reads of its docs); tests fake the API with
-  `httpx.MockTransport`.
-
-- **Runouts are typed, not photographed** (decided 2026-11-20; runout photos tabled):
-  dead wax rarely photographs well enough to read. `items.runouts_json` ([{side, text}]),
-  entered with a symbol/stamp palette (`RunoutEntry`); they join `Evidence.runouts` as
-  (side, text). **Assume they're noisy** (`identify/runouts.py`): look-alike characters
-  fold (`normalize.runout_fuzzy`), one edit per token tolerated (not on 1–2 char suffixes:
-  '-1' vs '-2' is a different pressing), order ignored, sides scored separately, and an
-  entry that records only the base matrix keeps partial credit instead of tying with a
-  contradicting one. Retrieval tries the longest matrix prefix first, then look-alike /
-  transposed variants. While typing, `/runout-suggestions` offers the album's known
-  runouts (master's pressings, narrowed by catno). Old runout photos still display.
-- **One way to add records** (`/add`, pages/Scan.tsx): fronts photo (one or many) →
-  boxes (Claude, or layout presets/drawing) → backs photo, same boxes → records created
-  and read in one request (background) → per record: label (asked for when the covers
-  weren't enough), other sides, inner sleeve / gatefold / fold-out, typed runouts with
-  suggestions → queue uploads → local identify. `/items/:id/capture` only edits a
-  record's photos. The record page's search takes a pasted Discogs release link too.
-- Identification results carry a **funnel** (`match.funnel`): pressings of the album,
-  how many share the catalog number, how many are still close, and which evidence
-  narrowed it — shown as "Showing best X of N pressings …".
+  `basic_information`. Endpoint shapes come from python3-discogs-client; tests fake the
+  API with `httpx.MockTransport`.
 
 ## Gotchas
 
@@ -208,9 +194,13 @@ Use the Makefile (`make help` lists everything):
 
 ## Conventions
 
-- Python: ruff format (line length 100), mypy-clean type hints, small modules, docstrings that explain *why*. Tests next to the
-  behaviour they pin (normalization, chunking, build contents, API, matching).
+- Python: ruff format (line length 100), mypy-clean type hints, small modules, docstrings
+  that explain _why_. Tests next to the behaviour they pin (normalization, chunking,
+  build contents, API, matching).
 - Normalize identifiers only through `vinyl/discogs/normalize.py` so build-time keys
   and query-time keys always agree.
-- Front-end: prettier (print width 100); plain CSS with tokens in `web/src/styles.css` (light + dark), no UI kit;
-  inputs ≥16px (iOS zoom), safe-area insets, 44px touch targets.
+- Front-end: prettier (print width 100); plain CSS with tokens in `web/src/styles.css`
+  (light + dark), no UI kit; inputs ≥16px (iOS zoom), safe-area insets, 44px touch
+  targets.
+- When a decision changes, update the rule here and add a dated entry to
+  `docs/decisions.md` saying what changed and why.

@@ -2,7 +2,6 @@
 
 ## Small Ideas
 
-
 ## Medium Ideas
 
 1. use models to better extract data in runout

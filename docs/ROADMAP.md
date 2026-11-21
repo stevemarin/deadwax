@@ -17,50 +17,64 @@ Decisions behind this plan (2026-11-20):
   never calls the live API.
 - **Audio fingerprinting is deferred** to "later ideas".
 - Unchanged: the full CC0 dump, two databases, runout-first matching, and Claude Haiku for
-  extraction and comparison (the model is the owner's call).
+  reading photos (the model is the owner's call). Matching and pressing questions run on
+  the Discogs data with no model call.
+
+Reasons and history: `docs/decisions.md`. Review of this plan and the code:
+`docs/review-2026-11-20.md`.
 
 ---
 
-## Phase 0: single user, on this machine — built 2026-11-20
+## Phase 0: single user, on this machine — built 2026-11-20, not yet validated
 
-Usability work that doesn't need accounts. Each item is useful on its own. All of it is
-in place; what's left is **using it on real records**: tune the runout enhancement and
-the comparison crops on real photos, try `VINYL_RUNOUT_ENHANCE=1` against the same
-records with it off, and read the median/p95 cost per record off Settings → Scan costs
-before setting prices.
+Usability work that doesn't need accounts. All of it is built, but as of 2026-11-20 it has
+been used on 2 records, with no Claude calls logged and no identifications verified.
+**This is the next step, ahead of any Phase 1 work:**
+
+1. Scan 50–100 of the owner's records (group photos, typed runouts) and note every miss.
+2. Build an evaluation harness: a labelled set (record → known release id) and a script
+   reporting top-1 / top-5 accuracy and questions needed. Re-run it whenever scoring
+   thresholds change.
+3. Check that covers cut out of group photos are sharp enough to read catalog numbers and
+   small print (review item 4).
+4. Read the median/p95 cost per record off Settings → Scan costs before setting prices.
+5. Decide whether runout photos come back (one-off test below).
 
 - **Capture modes.**
-  - *Quick* (1–2 photos: center label + runout, or barcode + runout). If the verdict is
-    `confident`, stop there.
-  - *Full* (today's guided flow) for records worth documenting.
-  - If Quick capture ends in pressing/ambiguous, offer "add more photos".
+  - _Quick_: covers, plus a label photo when the covers weren't enough, plus typed
+    runouts. If the verdict is `confident`, stop there.
+  - _Full_ for records worth documenting (all sides, inner sleeve, gatefold, inserts).
+  - If Quick capture ends in pressing/ambiguous, answer the questions or add more photos.
 - **Batch queue.** Take photos for many records back to back. Extraction and matching run in
   the background, and a list shows each record's status. Queued captures survive going offline:
   they're held in IndexedDB and uploaded when the connection returns. Keep the existing rule:
   don't navigate between `/add` and `/items/:id/capture` mid-upload.
-- **Runout capture help.** Hint text ("light from the side, ~30–45°"). After each shot, an
-  enhanced preview (contrast/edge boost) on a canvas, so the user can check the runout is
-  readable before moving on. A *live* filter in the viewfinder needs a native camera, so it
-  waits for Phase 2. Also test whether sending Claude the enhanced crop as well as the original
-  improves extraction.
-- **Runouts per side** (A/B, C–F for multi-disc sets), one photo each. *(built)*
+- **Typed runouts per side** (A/B, C–F for multi-disc sets), with a symbol/stamp palette,
+  suggestions from the album's known runouts, and noise-tolerant matching. Replaced runout
+  photos (2026-11-20). _(built)_
+- **Runout photos — tabled, one test pending.** Typing every record's dead wax is real
+  friction and changes the pitch from "photograph it" to "photograph it and type". Before
+  shelving photos for good: side-lit runout photos of ~20 records, read by Opus 5.5 (and
+  with `VINYL_RUNOUT_ENHANCE=1`), compared with typing. If it reads well enough, runout
+  photos could become the differentiator; the model choice stays the owner's.
 - **Cropping.** Suggested by the extraction call, adjustable by hand; originals kept;
-  collection thumbnails and the report use the crop. *(built)*
+  collection thumbnails and the report use the crop. _(built)_
 - **Several records in one photo.** Claude finds each sleeve/label; you fix the boxes;
-  each becomes a draft record to finish with its runouts. *(built)*
+  each becomes a draft record to finish with its runouts. _(built)_
 - **Read once, match locally** (2026-11-20). Claude reads each batch's fronts + backs in one
   request when they're photographed (a label photo only when the covers had no text);
   identifying, typed runouts (noisy-tolerant, with suggestions) and questions about
   pressings all run on the Discogs data. Replaced the Claude comparison step and its
-  photo-region crops. *(built)*
+  photo-region crops. _(built)_
 - **User-entered value.** Add purchase price, purchase date and current value (all optional,
   the user's own numbers), plus condition grades (media/sleeve, Goldmine scale).
 - **Collection report (PDF).** Lists each record with its pressing, certainty and basis,
   condition, and runout/label photos, plus the user's values and a total. Call it a
   "documentation report", never "certified" or "appraisal".
-- **Measure cost per scan.** Log tokens and dollars for each extraction and comparison call.
-  Report the median and p95 per record for Quick and Full capture. Subscription and scan-pack
-  prices are set from these numbers, not from guesses.
+- **Measure cost per scan.** Log tokens and dollars for each Claude call (group detection,
+  reading, label re-reads). Report the median and p95 per record for Quick and Full capture.
+  Subscription and scan-pack prices are set from these numbers, not from guesses.
+  _(built; no data yet)_
 - **About screen.** "Release data from the Discogs data dumps (CC0)." Plus a non-affiliation
   line.
 
@@ -69,7 +83,7 @@ before setting prices.
 - Done: "best X of N pressings" summary with what narrowed it; one add flow for one or many
   records (covers first, then each record's label and runouts); typed runouts with a
   symbol/stamp palette.
-- Tabled: runout *photos* (typing replaces them); better runout models (medium 1);
+- Tabled: runout _photos_ (typing replaces them); better runout models (medium 1);
   recommendations and comparing with friends (big 1–2).
 - Not doing: "how many people own it" weighting (live API only, and it would favour common
   pressings over the rare ones people want identified); Kubernetes (one server is enough).
@@ -87,15 +101,31 @@ placeholders), data export (zip: CSV + JSON + photos), account deletion, expired
 cleanup. **Step 4 built** — Discogs import: connect (OAuth), collection + wantlist import,
 "To check" audit of imported records, wantlist matches on records. Needs a registered Discogs
 app (`DISCOGS_CONSUMER_KEY/SECRET`) to use for real, and the Discogs API Terms of Use read
-by a human (their site refuses automated reads). Next: billing; R2.
+by a human (their site refuses automated reads). Next, after Phase 0 is validated: the
+"before inviting anyone" list below, then billing, then R2.
 Decided: Postgres in Docker for dev; email link + code now, Sign in with Apple in Phase 2;
 email provider chosen before inviting anyone (log only until then); single-user mode
 stays available behind a setting while accounts are built.
 
+### Before inviting anyone (from the 2026-11-20 review)
+
+- **Per-user cap on Claude calls**, counted on the server. Reading again and group
+  detection can be repeated without limit today. Needed whether or not billing exists;
+  billing's scan counter builds on it.
+- **One process, or atomic job claims.** Background identify jobs live in an in-process
+  thread pool and resume on restart; two processes would run the same job twice.
+- **Host and region chosen** (the privacy policy and the email sending domain need them),
+  serving the thinned Discogs DB; measure matching speed there with a cold cache.
+- **Backups** of the collection DB, photos and `data/secret.key`; code on a private remote.
+- **Outside testers**: a handful of collectors using the question flow before billing.
+- **Results show ties as ties** rather than defaulting to the earliest pressing, and the
+  certainty says so (review item 2).
+
 ### Accounts and tenancy
 
-- Auth: email magic link + Sign in with Apple. Apple requires Sign in with Apple in the iOS app
-  if any third-party login is offered, so build it now.
+- Auth: email link + code now. Sign in with Apple in Phase 2, if needed: App Store
+  guideline 4.8 applies when an app offers third-party or social login, and email-only
+  sign-in may not trigger it. Check the current wording before building it.
 - Store the collection per user in **Postgres** (`user_id` on every row): many users writing
   at once, managed backups, and it's the sync target in Phase 2 (see "Storage model" below).
   It stays separate from the Discogs DB, which remains read-only SQLite.
@@ -137,13 +167,13 @@ Still needed before sync:
 - A rule for clearing out old tombstones once every device has synced.
 - Conflict policy: last write wins per field is enough for one person's collection.
 
-| Data | Phase 1 (web) | Phase 2 (iOS) |
-| --- | --- | --- |
-| Discogs DB (47 GB today, grows) | Server, NVMe, read-only. Plan for ~150 GB disk so two months fit during the swap. | Same. Never on the device. |
-| Collection rows | Postgres (main copy) + IndexedDB cache | Device SQLite (main copy) + Postgres if paid |
-| Photos: full-res | Cloudflare R2 (no egress fees) | Device; R2 if paid |
-| Photos: thumbnails + crops | R2 + device cache | Device; R2 if paid |
-| Capture queue | Device until uploaded | Device until uploaded |
+| Data                            | Phase 1 (web)                                                                     | Phase 2 (iOS)                                |
+| ------------------------------- | --------------------------------------------------------------------------------- | -------------------------------------------- |
+| Discogs DB (47 GB today, grows) | Server, NVMe, read-only. Plan for ~150 GB disk so two months fit during the swap. | Same. Never on the device.                   |
+| Collection rows                 | Postgres (main copy) + IndexedDB cache                                            | Device SQLite (main copy) + Postgres if paid |
+| Photos: full-res                | Cloudflare R2 (no egress fees)                                                    | Device; R2 if paid                           |
+| Photos: thumbnails + crops      | R2 + device cache                                                                 | Device; R2 if paid                           |
+| Capture queue                   | Device until uploaded                                                             | Device until uploaded                        |
 
 Tiers differ by **what gets backed up and synced, and how much is kept** (see Monetization).
 
@@ -186,7 +216,8 @@ Mac with `git clone`, and keep the backend on its server.
 
 - Capacitor wrapper around `web/`, plus native features so it passes guideline **4.2**
   (minimum functionality, not a "web wrapper"):
-  - a native camera with torch control and the **live** contrast/edge filter for runouts
+  - a native camera with torch control (lighting the dead wax while typing runouts), plus a
+    **live** contrast/edge filter for runouts if the runout-photo test brings photos back
     (a camera-preview plugin or a small custom Swift plugin);
   - haptics, native share sheet;
   - native SQLite as the main copy, with PowerSync to Postgres for paid users (see
@@ -205,15 +236,15 @@ Mac with `git clone`, and keep the backend on its server.
 
 ## Monetization (prices are placeholders until Phase 0 cost data exists)
 
-| Tier | Placeholder price | Includes |
-| --- | --- | --- |
-| Free | $0 | Manual search, barcode scan, a small number of AI scans to try. Web: collection up to N records, thumbnails + crops kept (full-res deleted after identification). iOS: data stays on the device, no cloud copy |
-| Collector | ~$4/mo or ~$30/yr | Monthly AI scan allowance, cloud backup + sync across devices (full-res photos kept), reports, Discogs import + audit, wantlist check |
-| Scan packs | ~$5 / ~$9 | One-off credits that don't expire (record fairs, inherited boxes) |
-| Dealer (later) | ~$15/mo | High-volume batch scanning, CSV export for listings, multiple users |
+| Tier           | Placeholder price | Includes                                                                                                                                                                                                       |
+| -------------- | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Free           | $0                | Manual search, barcode scan, a small number of AI scans to try. Web: collection up to N records, thumbnails + crops kept (full-res deleted after identification). iOS: data stays on the device, no cloud copy |
+| Collector      | ~$4/mo or ~$30/yr | Monthly AI scan allowance, cloud backup + sync across devices (full-res photos kept), reports, Discogs import + audit, wantlist check                                                                          |
+| Scan packs     | ~$5 / ~$9         | One-off credits that don't expire (record fairs, inherited boxes)                                                                                                                                              |
+| Dealer (later) | ~$15/mo           | High-volume batch scanning, CSV export for listings, multiple users                                                                                                                                            |
 
-The allowance must cover the p95 cost of a Full scan with comparison, plus Apple's/Stripe's
-cut, with margin to spare.
+The allowance must cover the p95 cost per record (its share of group detection and the
+batch reading, plus any label re-read), plus Apple's/Stripe's cut, with margin to spare.
 
 ## Competitors (check before launch, these change)
 
@@ -224,7 +255,9 @@ cut, with margin to spare.
 - **Discogs API clients** (e.g. Discographic): nicer UI over Discogs, no identification.
 
 Positioning: "which pressing do I have, and the proof". Results show the deciding detail
-(runout token, label address) and the certainty, not just a match.
+(runout token, label address) and the certainty, not just a match. When pressings can't be
+told apart, say so: never present the earliest (most valuable) pressing as the answer to a
+tie.
 
 ## Legal checklist
 
