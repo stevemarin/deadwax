@@ -255,13 +255,53 @@ a {
   letter-spacing: 1px;
 }
 
-/* your copy: rating + price */
+/* your copy: match certainty + rating */
 .your-copy {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  gap: 8px;
+}
+.your-copy > .muted,
+.segmented > .muted {
+  width: 3.6em;
+}
+.match-certainty {
+  margin-bottom: 8px;
+}
+.match-certainty p {
+  margin: 4px 0 0;
+}
+.segmented {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.segmented button {
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: transparent;
+  cursor: pointer;
+  font-size: 0.9rem;
+}
+.segmented button[aria-checked="true"] {
+  border-color: transparent;
+  color: #1d1a16;
+  font-weight: 600;
+}
+.segmented .conf-high[aria-checked="true"] {
+  background: var(--ok);
+  color: #fff;
+}
+.segmented .conf-medium[aria-checked="true"] {
+  background: var(--warn);
+}
+.segmented .conf-low[aria-checked="true"] {
+  background: var(--line);
+  color: var(--ink);
 }
 .stars {
   display: flex;
@@ -279,21 +319,6 @@ a {
 }
 .stars button.on {
   color: var(--warn);
-}
-.price {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.price input {
-  width: 7.5em;
-  min-height: 44px;
-  padding: 0 14px;
-  border-radius: 999px;
-  border: 1px solid var(--line);
-  background: var(--bg);
-  font-size: 16px;
-  text-align: right;
 }
 
 /* collection grid */

@@ -31,10 +31,11 @@ CREATE TABLE IF NOT EXISTS items (
     label       TEXT,
     catno       TEXT,
     notes       TEXT,
-    released    TEXT,                            -- Discogs 'released', e.g. 1969-09-26 / 1969
+    released    TEXT,                            -- ISO date, as precise as known: 1969-09-26 / 1969-09 / 1969
     tracks      TEXT,                            -- track titles, one per line (for search)
     rating      INTEGER,                         -- yours: 1-5
-    price       REAL,                            -- yours: what you paid
+    match_confidence TEXT,                       -- high | medium | low | NULL (unmeasured)
+    match_basis TEXT,                            -- how the release was chosen, one sentence
     identify_json TEXT,                          -- last identification result
     created_at  REAL NOT NULL,
     updated_at  REAL NOT NULL
@@ -59,8 +60,11 @@ LATER_COLUMNS = {
     "released": "TEXT",
     "tracks": "TEXT",
     "rating": "INTEGER",
-    "price": "REAL",
+    "match_confidence": "TEXT",
+    "match_basis": "TEXT",
 }
+# Columns that existed for a while and were removed; dropped (with their data) on open.
+DROPPED_COLUMNS = ("price",)
 # Searchable fields, in the order the UI offers them.
 SEARCH_FIELDS = ("artist", "album", "song", "label", "catno", "notes")
 
@@ -77,7 +81,8 @@ ITEM_FIELDS = (
     "released",
     "tracks",
     "rating",
-    "price",
+    "match_confidence",
+    "match_basis",
 )
 # Internal columns the API never returns.
 _PRIVATE = ("identify_json", "tracks")
@@ -108,6 +113,16 @@ class Store:
             for col, kind in LATER_COLUMNS.items():
                 if col not in cols:
                     con.execute(f"ALTER TABLE items ADD COLUMN {col} {kind}")
+            for col in DROPPED_COLUMNS:
+                if col in cols:
+                    con.execute(f"ALTER TABLE items DROP COLUMN {col}")
+            # Release dates stored raw by older versions ('1969-09-00'), or only a year.
+            for item_id, released, year in con.execute(
+                "SELECT id, released, year FROM items WHERE released IS NOT NULL OR year IS NOT NULL"
+            ).fetchall():
+                date = N.release_date(released, year)
+                if date != released:
+                    con.execute("UPDATE items SET released=? WHERE id=?", (date, item_id))
             con.execute("DELETE FROM items_fts")
             for (item_id,) in con.execute("SELECT id FROM items").fetchall():
                 _index(con, item_id)
@@ -219,6 +234,16 @@ class Store:
                 (r[0], r[1])
                 for r in con.execute(
                     "SELECT id, release_id FROM items WHERE release_id IS NOT NULL AND tracks IS NULL"
+                )
+            ]
+
+    def missing_match_certainty(self) -> list[str]:
+        """Matched items saved before match certainty was recorded."""
+        with self._con() as con:
+            return [
+                r[0]
+                for r in con.execute(
+                    "SELECT id FROM items WHERE release_id IS NOT NULL AND match_basis IS NULL"
                 )
             ]
 

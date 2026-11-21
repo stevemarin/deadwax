@@ -26,6 +26,23 @@ def test_runout_key_and_tokens():
     assert N.runout_tokens("YEX 749-1 △ STERLING") == ["YEX", "749", "1", "△", "STERLING"]
 
 
+def test_release_date():
+    assert N.release_date("1969-09-26") == "1969-09-26"
+    assert N.release_date("1969-09-00") == "1969-09"
+    assert N.release_date("1969-00-00") == "1969"
+    assert N.release_date("1969") == "1969"
+    assert N.release_date("1969-9-5") == "1969-09-05"
+    assert N.release_date("1969-02-30") == "1969-02"  # impossible day dropped
+    assert N.release_date("1968-02-29") == "1968-02-29"  # leap year
+    assert N.release_date("1969-13-01") == "1969"
+    # unparseable or missing -> the release's year, if any
+    assert N.release_date("?", 1972) == "1972"
+    assert N.release_date(None, 1972) == "1972"
+    assert N.release_date("Sept 1969") is None
+    assert N.release_date(None) is None
+    assert N.release_date("0000-00-00", 1971) == "1971"
+
+
 def test_parse_year():
     assert N.parse_year("1999-03-00") == 1999
     assert N.parse_year("1972") == 1972

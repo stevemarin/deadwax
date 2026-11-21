@@ -147,17 +147,82 @@ def test_identify_needs_photos(client):
     assert client.post(f"/api/items/{item['id']}/identify").status_code == 422
 
 
-def test_rating_and_price(client):
+def test_rating_and_match_confidence(client):
     item = client.post("/api/items").json()
     url = f"/api/items/{item['id']}"
-    got = client.patch(url, json={"rating": 4, "price": 12.5}).json()
-    assert (got["rating"], got["price"]) == (4, 12.5)
+    got = client.patch(url, json={"rating": 4}).json()
+    assert got["rating"] == 4 and "price" not in got
     assert client.patch(url, json={"rating": 6}).status_code == 422
-    assert client.patch(url, json={"price": -1}).status_code == 422
-    got = client.patch(url, json={"rating": None}).json()  # null clears, price kept
-    assert (got["rating"], got["price"]) == (None, 12.5)
+    assert client.patch(url, json={"rating": None}).json()["rating"] is None  # null clears
     summary = client.get("/api/items").json()[0]
-    assert summary["price"] == 12.5 and "tracks" not in summary
+    assert "tracks" not in summary and "price" not in summary
+
+    # a manual Discogs pick: no measured certainty until you set one
+    got = client.patch(url, json={"release_id": 1}).json()
+    assert got["match_confidence"] is None
+    assert got["match_basis"] == "You chose it from a Discogs search."
+    got = client.patch(url, json={"match_confidence": "high"}).json()
+    assert got["match_confidence"] == "high" and got["match_basis"]
+    assert client.patch(url, json={"match_confidence": "sure"}).status_code == 422
+
+
+def test_match_confidence_from_identification(client, tmp_path):
+    """Choosing the release the comparison picked records its confidence."""
+    from vinyl.api.store import Store
+
+    item = client.post("/api/items").json()
+    store = Store(tmp_path / "collection.sqlite", tmp_path / "photos")
+    store.save_identify(
+        item["id"],
+        {
+            "candidates": [{"id": 1, "score": 40}, {"id": 2, "score": 38}],
+            "assessment": {"verdict": "pressing", "release_ids": [1, 2]},
+            "compare": {
+                "choice": 2,
+                "confidence": "medium",
+                "answers": [],
+                "reasoning": "Runout has STERLING.",
+            },
+        },
+    )
+    url = f"/api/items/{item['id']}"
+    got = client.patch(url, json={"release_id": 2}).json()
+    assert got["match_confidence"] == "medium"
+    assert "STERLING" in got["match_basis"]
+    # picking the other pressing yourself is less certain
+    got = client.patch(url, json={"release_id": 1}).json()
+    assert got["match_confidence"] == "medium"
+    assert got["match_basis"].startswith("You picked it from the photo matches")
+
+
+def test_old_collection_db_migrates(tmp_path, db):
+    """price is dropped, raw Discogs dates are normalized, and matched items get a
+    match certainty, all without changing updated_at."""
+    import sqlite3
+
+    from vinyl.api.app import create_app
+
+    path = type(tmp_path)(db.execute("PRAGMA database_list").fetchone()[2])
+    c = TestClient(create_app(data_dir=tmp_path, discogs_path=path, web_dist=tmp_path / "nope"))
+    item = c.post("/api/items").json()
+    c.patch(f"/api/items/{item['id']}", json={"release_id": 1})
+    con = sqlite3.connect(tmp_path / "collection.sqlite")
+    with con:
+        con.execute("ALTER TABLE items ADD COLUMN price REAL")
+        con.execute(
+            "UPDATE items SET price=9.99, released='1999-03-00', "
+            "match_confidence=NULL, match_basis=NULL"
+        )
+    before = c.get(f"/api/items/{item['id']}").json()["updated_at"]
+
+    c = TestClient(create_app(data_dir=tmp_path, discogs_path=path, web_dist=tmp_path / "nope"))
+    after = c.get(f"/api/items/{item['id']}").json()
+    assert "price" not in after
+    assert after["released"] == "1999-03"
+    assert after["match_basis"] == "You chose it from a Discogs search."
+    assert after["updated_at"] == before
+    cols = {r[1] for r in con.execute("PRAGMA table_info(items)")}
+    assert "price" not in cols
 
 
 def test_collection_search(client):

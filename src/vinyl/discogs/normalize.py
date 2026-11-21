@@ -7,6 +7,7 @@ strings are always kept alongside them.
 
 from __future__ import annotations
 
+import calendar
 import re
 import unicodedata
 
@@ -91,6 +92,29 @@ def parse_year(released: str | None) -> int | None:
         return None
     year = int(m.group(1))
     return year if 1860 <= year <= 2100 else None
+
+
+_DATE = re.compile(r"\s*(\d{4})(?:-(\d{1,2})(?:-(\d{1,2}))?)?\s*$")
+
+
+def release_date(released: str | None, year: int | None = None) -> str | None:
+    """Discogs 'released' -> the most precise valid ISO date it holds:
+    '1969-09-26' -> '1969-09-26', '1969-09-00' -> '1969-09', '1969-00-00' -> '1969',
+    '1969-02-30' -> '1969-02' (impossible day dropped). Unparseable or missing ->
+    `year` (the release's parsed year) as 'YYYY', else None. Partial ISO strings
+    sort correctly as text."""
+    m = _DATE.match(released or "")
+    y = int(m.group(1)) if m else None
+    if y is None or not 1860 <= y <= 2100:
+        y = year if year and 1860 <= year <= 2100 else parse_year(released)
+        return f"{y:04d}" if y else None
+    month = int(m.group(2) or 0) if m else 0
+    if not 1 <= month <= 12:
+        return f"{y:04d}"
+    day = int(m.group(3) or 0) if m else 0
+    if not 1 <= day <= calendar.monthrange(y, month)[1]:
+        return f"{y:04d}-{month:02d}"
+    return f"{y:04d}-{month:02d}-{day:02d}"
 
 
 def strip_discogs_suffix(name: str | None) -> str | None:

@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
   api,
-  formatPrice,
   SEARCH_FIELDS,
   type CollectionSearch,
   type ItemStatus,
@@ -18,15 +17,14 @@ const FILTERS: { key: Filter; label: string }[] = [
   { key: "unmatched", label: "Unmatched" },
 ];
 
-type SortKey = "recent" | "released" | "artist" | "album" | "rating" | "price";
-/** `desc`: the natural first direction (newest change, best rated, most expensive). */
+type SortKey = "recent" | "released" | "artist" | "album" | "rating";
+/** `desc`: the natural first direction (newest change first, best rated first). */
 const SORTS: { key: SortKey; label: string; desc: boolean }[] = [
   { key: "recent", label: "Recently changed", desc: true },
   { key: "released", label: "Release date", desc: false },
   { key: "artist", label: "Artist", desc: false },
   { key: "album", label: "Album", desc: false },
   { key: "rating", label: "Rating", desc: true },
-  { key: "price", label: "Price", desc: true },
 ];
 /** Ties broken by these, always ascending: an artist's records in release order. */
 const TIEBREAK: Record<SortKey, SortKey[]> = {
@@ -35,7 +33,6 @@ const TIEBREAK: Record<SortKey, SortKey[]> = {
   artist: ["released", "album"],
   album: ["artist", "released"],
   rating: ["artist", "released"],
-  price: ["artist", "released"],
 };
 
 const collator = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
@@ -45,15 +42,13 @@ function sortValue(i: ItemSummary, key: SortKey): string | number | null {
     case "recent":
       return i.updated_at;
     case "released":
-      return i.released || (i.year ? String(i.year) : null); // ISO-ish, sorts as text
+      return i.released || (i.year ? String(i.year) : null); // partial ISO, sorts as text
     case "artist":
       return i.artist ? i.artist.replace(/^the\s+/i, "") : null; // "The Beatles" under B
     case "album":
       return i.title;
     case "rating":
       return i.rating;
-    case "price":
-      return i.price;
   }
 }
 
@@ -312,17 +307,13 @@ export default function Collection() {
               {item.artist ?? `${item.photo_count} photo${item.photo_count === 1 ? "" : "s"}`}
               {item.year ? ` · ${item.year}` : ""}
             </div>
-            {(item.rating || item.price !== null) && (
+            {item.rating ? (
               <div className="a">
-                {item.rating ? (
-                  <span className="stars-sm" aria-label={`${item.rating} of 5`}>
-                    {"★".repeat(item.rating)}
-                  </span>
-                ) : null}
-                {item.rating && item.price !== null ? " · " : ""}
-                {item.price !== null ? formatPrice(item.price) : ""}
+                <span className="stars-sm" aria-label={`${item.rating} of 5`}>
+                  {"★".repeat(item.rating)}
+                </span>
               </div>
-            )}
+            ) : null}
           </Link>
         ))}
       </div>

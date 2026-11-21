@@ -3,7 +3,8 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import {
   api,
   ApiError,
-  CURRENCY,
+  formatReleaseDate,
+  MATCH_CONFIDENCE,
   ROLE_LABELS,
   type Item,
   type Release,
@@ -112,12 +113,12 @@ export default function ItemPage() {
   );
 }
 
-/** Your own notes on this copy: rating and what you paid. Saves as you go. */
+/** Your own notes on this copy: rating, and how sure the match is (set when the
+ *  release was chosen; yours to change). Saves as you go. */
 function YourCopy({ item, onItem }: { item: Item; onItem: (item: Item) => void }) {
-  const [price, setPrice] = useState(item.price?.toFixed(2) ?? "");
   const [error, setError] = useState<string | null>(null);
 
-  const save = async (patch: Partial<Pick<Item, "rating" | "price">>) => {
+  const save = async (patch: Partial<Pick<Item, "rating" | "match_confidence">>) => {
     try {
       onItem(await api.updateItem(item.id, patch));
       setError(null);
@@ -126,23 +127,32 @@ function YourCopy({ item, onItem }: { item: Item; onItem: (item: Item) => void }
     }
   };
 
-  const savePrice = () => {
-    // accept "$12", "12,50" (decimal comma) and "1,200.00"
-    let s = price.trim().replace(/[^\d.,]/g, "");
-    s = s.includes(".") ? s.replace(/,/g, "") : s.replace(",", ".");
-    const value = s === "" ? null : Number(s);
-    if (value !== null && !Number.isFinite(value)) {
-      setError("Price should be a number");
-      return;
-    }
-    setPrice(value === null ? "" : value.toFixed(2));
-    if (value !== item.price) save({ price: value });
-  };
-
   return (
     <section className="panel">
       <h3>Your copy</h3>
+      {item.release_id !== null && (
+        <div className="match-certainty">
+          <div className="segmented" role="radiogroup" aria-label="How sure is the match?">
+            <span className="muted small">Match</span>
+            {MATCH_CONFIDENCE.map((c) => (
+              <button
+                key={c.key}
+                role="radio"
+                aria-checked={item.match_confidence === c.key}
+                className={`conf-${c.key}`}
+                onClick={() =>
+                  save({ match_confidence: item.match_confidence === c.key ? null : c.key })
+                }
+              >
+                {c.label}
+              </button>
+            ))}
+          </div>
+          {item.match_basis && <p className="muted small">{item.match_basis}</p>}
+        </div>
+      )}
       <div className="your-copy">
+        <span className="muted small">Rating</span>
         <div className="stars" role="radiogroup" aria-label="Rating">
           {[1, 2, 3, 4, 5].map((n) => (
             <button
@@ -157,24 +167,10 @@ function YourCopy({ item, onItem }: { item: Item; onItem: (item: Item) => void }
             </button>
           ))}
         </div>
-        <label className="price">
-          <span className="muted small">Price ({CURRENCY})</span>
-          <input
-            inputMode="decimal"
-            enterKeyHint="done"
-            value={price}
-            placeholder="0.00"
-            onChange={(e) => setPrice(e.target.value)}
-            onBlur={savePrice}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") e.currentTarget.blur();
-            }}
-          />
-        </label>
       </div>
-      {item.rating !== null && (
+      {(item.rating !== null || item.match_confidence !== null) && (
         <p className="muted small" style={{ margin: "6px 0 0" }}>
-          Tap the same star again to clear the rating.
+          Tap a selected choice again to clear it.
         </p>
       )}
       {error && <p className="err small">{error}</p>}
@@ -312,7 +308,7 @@ function ReleaseDetails({ releaseId, onChange }: { releaseId: number; onChange: 
           <dt>Country</dt>
           <dd>{rel.country ?? "—"}</dd>
           <dt>Released</dt>
-          <dd>{rel.released ?? rel.year ?? "—"}</dd>
+          <dd>{rel.release_date ? formatReleaseDate(rel.release_date) : "—"}</dd>
           {rel.genres.length > 0 && (
             <>
               <dt>Genre</dt>

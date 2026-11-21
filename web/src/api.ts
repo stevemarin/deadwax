@@ -33,15 +33,17 @@ export interface Item {
   artist: string | null;
   title: string | null;
   year: number | null;
-  /** Discogs release date as entered: "1969-09-26", "1969-09-00" or "1969". */
+  /** Release date, as precise as Discogs knows it: "1969-09-26", "1969-09" or "1969". */
   released: string | null;
   label: string | null;
   catno: string | null;
   notes: string | null;
   /** Your rating, 1-5. */
   rating: number | null;
-  /** What you paid, in CURRENCY. */
-  price: number | null;
+  /** How sure the match is; null when nothing measured it (picked from a search). */
+  match_confidence: MatchConfidence | null;
+  /** How the release was chosen, one sentence. */
+  match_basis: string | null;
   created_at: number;
   updated_at: number;
   photos: Photo[];
@@ -132,7 +134,10 @@ export interface Release {
   title: string;
   artists_display: string | null;
   year: number | null;
+  /** As entered on Discogs, e.g. "1969-09-00". */
   released: string | null;
+  /** Its valid ISO part ("1969-09"), else the year; null if neither is known. */
+  release_date: string | null;
   country: string | null;
   format_summary: string | null;
   notes: string | null;
@@ -166,10 +171,28 @@ export interface CollectionSearch {
   fields: Record<SearchField, number>;
 }
 
-/** Currency prices are entered and shown in. */
-export const CURRENCY = "USD";
-const priceFormat = new Intl.NumberFormat(undefined, { style: "currency", currency: CURRENCY });
-export const formatPrice = (n: number) => priceFormat.format(n);
+export type MatchConfidence = "high" | "medium" | "low";
+export const MATCH_CONFIDENCE: { key: MatchConfidence; label: string }[] = [
+  { key: "high", label: "Certain" },
+  { key: "medium", label: "Likely" },
+  { key: "low", label: "Unsure" },
+];
+
+/** "1969-09-26" -> "26 Sep 1969", "1969-09" -> "Sep 1969", "1969" -> "1969"
+ *  (in the viewer's locale). Anything else is shown as-is. */
+export function formatReleaseDate(date: string): string {
+  const m = /^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$/.exec(date);
+  if (!m) return date;
+  const [, y, mo, d] = m;
+  if (!mo) return y;
+  const when = new Date(Date.UTC(+y, +mo - 1, d ? +d : 1));
+  return when.toLocaleDateString(undefined, {
+    timeZone: "UTC", // the date is a calendar date, not an instant
+    year: "numeric",
+    month: "short",
+    ...(d ? { day: "numeric" } : {}),
+  });
+}
 
 export class ApiError extends Error {
   constructor(
@@ -214,7 +237,7 @@ export const api = {
   getItem: (id: string) => req<Item>(`/api/items/${id}`),
   updateItem: (
     id: string,
-    patch: Partial<Pick<Item, "status" | "release_id" | "notes" | "rating" | "price">>,
+    patch: Partial<Pick<Item, "status" | "release_id" | "notes" | "rating" | "match_confidence">>,
   ) => req<Item>(`/api/items/${id}`, { method: "PATCH", body: JSON.stringify(patch) }),
   deleteItem: (id: string) => req<void>(`/api/items/${id}`, { method: "DELETE" }),
   deletePhoto: (id: string) => req<void>(`/api/photos/${id}`, { method: "DELETE" }),

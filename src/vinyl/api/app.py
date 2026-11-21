@@ -15,13 +15,16 @@ import os
 import sqlite3
 import uuid
 from pathlib import Path
+from typing import Literal
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from vinyl.discogs import normalize as N
 from vinyl.identify import compare as cmp
+from vinyl.identify.certainty import match_certainty
 from vinyl.identify.service import identify, run_compare
 
 from .discogs_db import DiscogsDB, NotBuilt
@@ -42,7 +45,8 @@ class ItemPatch(BaseModel):
     release_id: int | None = None
     notes: str | None = None
     rating: int | None = Field(None, ge=1, le=5)  # null clears
-    price: float | None = Field(None, ge=0)
+    # Your own call on the match; set automatically when release_id changes.
+    match_confidence: Literal["high", "medium", "low"] | None = None
 
 
 def release_details(rel: dict) -> dict:
@@ -54,7 +58,7 @@ def release_details(rel: dict) -> dict:
         artist=rel["artists_display"],
         title=rel["title"],
         year=rel["year"],
-        released=rel["released"],
+        released=N.release_date(rel["released"], rel["year"]),
         label=first_label.get("name"),
         catno=first_label.get("catno"),
         tracks="\n".join(t["title"] for t in rel["tracks"] if t["title"]),
@@ -78,6 +82,7 @@ def create_app(
     discogs = DiscogsDB(discogs_path)
     app = FastAPI(title="vinyl")
     _fill_release_details(store, discogs)
+    _fill_match_certainty(store)
 
     def photo_path(item_id: str, photo_id: str) -> Path:
         return store.photo_paths(item_id, photo_id)[0]
@@ -117,7 +122,7 @@ def create_app(
 
     @app.patch("/api/items/{item_id}")
     def patch_item(item_id: str, patch: ItemPatch):
-        item_or_404(item_id)
+        item = item_or_404(item_id)
         fields = patch.model_dump(exclude_unset=True)
         if fields.get("status") not in (None, "draft", "confirmed", "unmatched"):
             raise HTTPException(422, "bad status")
@@ -131,6 +136,9 @@ def create_app(
                 raise HTTPException(404, "release not found")
             fields.update(release_details(rel))
             fields.setdefault("status", "confirmed")
+            level, basis = match_certainty(item.get("identify"), fields["release_id"])
+            fields["match_basis"] = basis
+            fields.setdefault("match_confidence", level)
         return store.update_item(item_id, **fields)
 
     @app.delete("/api/items/{item_id}", status_code=204)
@@ -251,6 +259,17 @@ def _fill_release_details(store: Store, discogs: DiscogsDB) -> None:
             return  # DB missing or mid-rebuild; try again next start
         fields = release_details(rel) if rel else {"tracks": ""}
         store.update_item(item_id, touch=False, **fields)
+
+
+def _fill_match_certainty(store: Store) -> None:
+    """Items matched before match certainty was recorded get it from their saved
+    identification result (no Discogs DB or API needed)."""
+    for item_id in store.missing_match_certainty():
+        item = store.get_item(item_id)
+        if item is None or item["release_id"] is None:
+            continue
+        level, basis = match_certainty(item["identify"], item["release_id"])
+        store.update_item(item_id, touch=False, match_confidence=level, match_basis=basis)
 
 
 app = create_app()

@@ -104,6 +104,8 @@ class DiscogsDB:
             q = lambda sql: [dict(x) for x in con.execute(sql, (release_id,))]  # noqa: E731
             return {
                 **dict(r),
+                # 'released' as entered ('1969-09-00'); release_date is its valid ISO part
+                "release_date": N.release_date(r["released"], r["year"]),
                 "labels": q(
                     "SELECT label_id, name, catno FROM release_labels WHERE release_id=? ORDER BY position"
                 ),

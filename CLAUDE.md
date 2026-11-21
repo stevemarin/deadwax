@@ -35,6 +35,10 @@ Use the Makefile (`make help` lists everything):
 
 - **Data source is the full Discogs XML dump** (CC0), not the Discogs API — the user has
   other plans for the data. Keep *everything* in the DB, not just vinyl/matching fields.
+- **No live Discogs data.** Marketplace prices and community ratings exist only in the
+  Discogs API, and the user doesn't want them; don't add API lookups or price fields.
+  The user's own metadata per item is their rating and the match certainty
+  (`identify/certainty.py`, set when a release is chosen, editable).
 - **Two databases.** `data/db/discogs_YYYYMMDD.sqlite` (rebuilt monthly, `current.sqlite`
   symlink, read-only to the app) and `data/collection.sqlite` (the user's records — never
   touched by rebuilds). Keep them separate.

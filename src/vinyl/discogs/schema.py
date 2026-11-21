@@ -65,7 +65,7 @@ CREATE TABLE releases (
     master_id       INTEGER,
     is_main_release INTEGER,
     artists_display TEXT,     -- 'Artist A & Artist B', for display/search
-    format_summary  TEXT,     -- '2×Vinyl (LP, Album, Gatefold)'
+    format_summary  TEXT,     -- '2*Vinyl (LP, Album, Gatefold)'
     is_vinyl        INTEGER,  -- any format is Vinyl
     vinyl_discs     INTEGER   -- total qty across Vinyl formats
 );
