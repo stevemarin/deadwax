@@ -11,8 +11,8 @@ def test_catno_key_empty_values():
 
 
 def test_barcode_upc_and_ean_agree():
-    upc = N.barcode_key("0 7464-31350-1 6")   # 12-digit UPC as printed
-    ean = N.barcode_key("0074643135016")      # same as EAN-13
+    upc = N.barcode_key("0 7464-31350-1 6")  # 12-digit UPC as printed
+    ean = N.barcode_key("0074643135016")  # same as EAN-13
     assert upc == ean == "74643135016"
 
 

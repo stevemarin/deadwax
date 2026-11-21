@@ -45,19 +45,23 @@ def _bounded_imap(pool: ProcessPoolExecutor, fn, items, max_pending: int):
         yield fut.result()
 
 
-def load_kind(con: sqlite3.Connection, kind: str, path: Path, *, workers: int,
-              limit: int | None = None) -> int:
+def load_kind(
+    con: sqlite3.Connection, kind: str, path: Path, *, workers: int, limit: int | None = None
+) -> int:
     tag, _ = PARSERS[kind]
     sql = {t: schema.insert_sql(t) for t in schema.COLUMNS}
     total = 0
     size = path.stat().st_size
-    with open_dump(path) as stream, \
-            ProcessPoolExecutor(max_workers=workers) as pool, \
-            tqdm(total=size, unit="B", unit_scale=True, desc=kind) as bar:
+    with (
+        open_dump(path) as stream,
+        ProcessPoolExecutor(max_workers=workers) as pool,
+        tqdm(total=size, unit="B", unit_scale=True, desc=kind) as bar,
+    ):
         chunks = iter_chunks(stream, tag)
         last_pos = 0
-        for n, rows in _bounded_imap(pool, partial(parse_chunk, kind), chunks,
-                                     max_pending=workers * 3):
+        for n, rows in _bounded_imap(
+            pool, partial(parse_chunk, kind), chunks, max_pending=workers * 3
+        ):
             con.execute("BEGIN")
             for table, rs in rows.items():
                 con.executemany(sql[table], rs)
@@ -81,9 +85,16 @@ def _compressed_pos(stream) -> int:
         return 0
 
 
-def build(dump_dir: Path, date: str, out_path: Path, *, workers: int | None = None,
-          limit: int | None = None, kinds: tuple[str, ...] = KINDS,
-          fts: bool = True) -> Path:
+def build(
+    dump_dir: Path,
+    date: str,
+    out_path: Path,
+    *,
+    workers: int | None = None,
+    limit: int | None = None,
+    kinds: tuple[str, ...] = KINDS,
+    fts: bool = True,
+) -> Path:
     """Build `out_path` from dump_dir/discogs_{date}_{kind}.xml.gz files."""
     workers = workers or max(1, (os.cpu_count() or 2) - 1)
     out_path.parent.mkdir(parents=True, exist_ok=True)

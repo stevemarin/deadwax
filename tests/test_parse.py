@@ -32,11 +32,13 @@ def test_out_of_range_ints_are_dropped_not_fatal():
     from lxml import etree
 
     from vinyl.discogs.parse import parse_release
+
     el = etree.fromstring(
         '<release id="9"><title>T</title><formats><format name="Vinyl" qty="99999999999999999999999"/>'
         '</formats><videos><video src="x" duration="123456789012345678901234567890"><title>v</title>'
-        '</video></videos><companies><company><id>99999999999999999999999</id><name>C</name>'
-        '</company></companies></release>')
+        "</video></videos><companies><company><id>99999999999999999999999</id><name>C</name>"
+        "</company></companies></release>"
+    )
     rows = parse_release(el)
     assert rows["release_formats"][0][3] is None
     assert rows["videos"][0][4] is None

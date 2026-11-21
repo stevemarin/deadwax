@@ -1,6 +1,14 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { api, ApiError, ROLE_LABELS, type Item, type Release, type SearchResult } from "../api";
+import {
+  api,
+  ApiError,
+  CURRENCY,
+  ROLE_LABELS,
+  type Item,
+  type Release,
+  type SearchResult,
+} from "../api";
 import IdentifyPanel from "../components/IdentifyPanel";
 
 /** A record in your collection: its photos, and either its Discogs match or the
@@ -14,11 +22,26 @@ export default function ItemPage() {
   const [rematch, setRematch] = useState(false);
 
   useEffect(() => {
-    if (id) api.getItem(id).then(setItem).catch((e) => setError(e.message));
+    if (id)
+      api
+        .getItem(id)
+        .then(setItem)
+        .catch((e) => setError(e.message));
   }, [id]);
 
-  if (error) return <div className="page"><p className="err">{error}</p><Link to="/">Back</Link></div>;
-  if (!item) return <div className="page"><div className="spinner" /></div>;
+  if (error)
+    return (
+      <div className="page">
+        <p className="err">{error}</p>
+        <Link to="/">Back</Link>
+      </div>
+    );
+  if (!item)
+    return (
+      <div className="page">
+        <div className="spinner" />
+      </div>
+    );
 
   const choose = async (releaseId: number) => {
     setItem(await api.updateItem(item.id, { release_id: releaseId }));
@@ -35,30 +58,49 @@ export default function ItemPage() {
   return (
     <div className="page">
       <header className="topbar">
-        <Link to="/" className="back" aria-label="Back to collection">‹</Link>
+        <Link to="/" className="back" aria-label="Back to collection">
+          ‹
+        </Link>
         <h2>{item.title ?? "Unidentified record"}</h2>
       </header>
 
       <div className="strip">
         {item.photos.map((p) => (
-          <img key={p.id} src={p.thumb} alt={ROLE_LABELS[p.role]} title={ROLE_LABELS[p.role]}
-               onClick={() => setZoom(p.url)} />
+          <img
+            key={p.id}
+            src={p.thumb}
+            alt={ROLE_LABELS[p.role]}
+            title={ROLE_LABELS[p.role]}
+            onClick={() => setZoom(p.url)}
+          />
         ))}
-        <Link to={`/items/${item.id}/capture`} className="btn ghost" style={{ flex: "none", height: 96 }}>
+        <Link
+          to={`/items/${item.id}/capture`}
+          className="btn ghost"
+          style={{ flex: "none", height: 96 }}
+        >
           {item.photos.length ? "Edit photos" : "Add photos"}
         </Link>
       </div>
 
-      {matched
-        ? <ReleaseDetails releaseId={item.release_id!} onChange={() => setRematch(true)} />
-        : <>
-            <IdentifyPanel item={item} onItem={setItem} onChoose={choose} />
-            <Identify onChoose={choose}
-                      onCancel={item.release_id !== null ? () => setRematch(false) : undefined} />
-          </>}
+      {matched ? (
+        <ReleaseDetails releaseId={item.release_id!} onChange={() => setRematch(true)} />
+      ) : (
+        <>
+          <IdentifyPanel item={item} onItem={setItem} onChoose={choose} />
+          <Identify
+            onChoose={choose}
+            onCancel={item.release_id !== null ? () => setRematch(false) : undefined}
+          />
+        </>
+      )}
+
+      <YourCopy item={item} onItem={setItem} />
 
       <div className="row" style={{ marginTop: 24 }}>
-        <button className="btn ghost danger" onClick={remove}>Remove from collection</button>
+        <button className="btn ghost danger" onClick={remove}>
+          Remove from collection
+        </button>
       </div>
 
       {zoom && (
@@ -70,8 +112,82 @@ export default function ItemPage() {
   );
 }
 
-function Identify({ onChoose, onCancel }: {
-  onChoose: (releaseId: number) => void; onCancel?: () => void;
+/** Your own notes on this copy: rating and what you paid. Saves as you go. */
+function YourCopy({ item, onItem }: { item: Item; onItem: (item: Item) => void }) {
+  const [price, setPrice] = useState(item.price?.toFixed(2) ?? "");
+  const [error, setError] = useState<string | null>(null);
+
+  const save = async (patch: Partial<Pick<Item, "rating" | "price">>) => {
+    try {
+      onItem(await api.updateItem(item.id, patch));
+      setError(null);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+
+  const savePrice = () => {
+    // accept "$12", "12,50" (decimal comma) and "1,200.00"
+    let s = price.trim().replace(/[^\d.,]/g, "");
+    s = s.includes(".") ? s.replace(/,/g, "") : s.replace(",", ".");
+    const value = s === "" ? null : Number(s);
+    if (value !== null && !Number.isFinite(value)) {
+      setError("Price should be a number");
+      return;
+    }
+    setPrice(value === null ? "" : value.toFixed(2));
+    if (value !== item.price) save({ price: value });
+  };
+
+  return (
+    <section className="panel">
+      <h3>Your copy</h3>
+      <div className="your-copy">
+        <div className="stars" role="radiogroup" aria-label="Rating">
+          {[1, 2, 3, 4, 5].map((n) => (
+            <button
+              key={n}
+              role="radio"
+              aria-checked={item.rating === n}
+              aria-label={`${n} star${n === 1 ? "" : "s"}`}
+              className={item.rating !== null && n <= item.rating ? "on" : ""}
+              onClick={() => save({ rating: item.rating === n ? null : n })}
+            >
+              ★
+            </button>
+          ))}
+        </div>
+        <label className="price">
+          <span className="muted small">Price ({CURRENCY})</span>
+          <input
+            inputMode="decimal"
+            enterKeyHint="done"
+            value={price}
+            placeholder="0.00"
+            onChange={(e) => setPrice(e.target.value)}
+            onBlur={savePrice}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") e.currentTarget.blur();
+            }}
+          />
+        </label>
+      </div>
+      {item.rating !== null && (
+        <p className="muted small" style={{ margin: "6px 0 0" }}>
+          Tap the same star again to clear the rating.
+        </p>
+      )}
+      {error && <p className="err small">{error}</p>}
+    </section>
+  );
+}
+
+function Identify({
+  onChoose,
+  onCancel,
+}: {
+  onChoose: (releaseId: number) => void;
+  onCancel?: () => void;
 }) {
   const [q, setQ] = useState("");
   const [results, setResults] = useState<SearchResult[] | null>(null);
@@ -79,17 +195,26 @@ function Identify({ onChoose, onCancel }: {
   const [error, setError] = useState<string | null>(null);
   const [dbReady, setDbReady] = useState<boolean | null>(null);
 
-  useEffect(() => { api.health().then((h) => setDbReady(h.discogs_db)).catch(() => setDbReady(false)); }, []);
+  useEffect(() => {
+    api
+      .health()
+      .then((h) => setDbReady(h.discogs_db))
+      .catch(() => setDbReady(false));
+  }, []);
 
   const search = async (e?: React.FormEvent) => {
     e?.preventDefault();
     if (!q.trim()) return;
-    setBusy(true); setError(null);
+    setBusy(true);
+    setError(null);
     try {
       setResults(await api.search(q));
     } catch (err) {
-      setError(err instanceof ApiError && err.status === 503
-        ? "The Discogs database isn't built yet." : (err as Error).message);
+      setError(
+        err instanceof ApiError && err.status === 503
+          ? "The Discogs database isn't built yet."
+          : (err as Error).message,
+      );
     } finally {
       setBusy(false);
     }
@@ -100,13 +225,21 @@ function Identify({ onChoose, onCancel }: {
       <section className="panel">
         <h3>Or search Discogs</h3>
         {dbReady === false && (
-          <p className="muted small">The Discogs database is still being built. Come back once it's ready —
-            this record will wait under “To identify”.</p>
+          <p className="muted small">
+            The Discogs database is still being built. Come back once it's ready — this record will
+            wait under “To identify”.
+          </p>
         )}
         <form className="searchbox" onSubmit={search}>
-          <input type="search" inputMode="search" enterKeyHint="search" value={q}
-                 onChange={(e) => setQ(e.target.value)} disabled={dbReady === false}
-                 placeholder="Barcode, catalog no., or artist + title" />
+          <input
+            type="search"
+            inputMode="search"
+            enterKeyHint="search"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            disabled={dbReady === false}
+            placeholder="Barcode, catalog no., or artist + title"
+          />
           <button className="btn primary" disabled={busy || !q.trim() || dbReady === false}>
             {busy ? "…" : "Search"}
           </button>
@@ -118,18 +251,26 @@ function Identify({ onChoose, onCancel }: {
             {results.map((r) => (
               <li key={r.id}>
                 <div className="info">
-                  <div className="t">{r.artist} — {r.title}</div>
+                  <div className="t">
+                    {r.artist} — {r.title}
+                  </div>
                   <div className="m">
                     {[r.label, r.catno, r.country, r.year].filter(Boolean).join(" · ")}
                   </div>
                   <div className="m">{r.format_summary}</div>
                 </div>
-                <button className="btn" onClick={() => onChoose(r.id)}>This one</button>
+                <button className="btn" onClick={() => onChoose(r.id)}>
+                  This one
+                </button>
               </li>
             ))}
           </ul>
         )}
-        {onCancel && <button className="btn ghost" onClick={onCancel}>Keep current match</button>}
+        {onCancel && (
+          <button className="btn ghost" onClick={onCancel}>
+            Keep current match
+          </button>
+        )}
       </section>
     </>
   );
@@ -139,9 +280,19 @@ function ReleaseDetails({ releaseId, onChange }: { releaseId: number; onChange: 
   const [rel, setRel] = useState<Release | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => { api.release(releaseId).then(setRel).catch((e) => setError(e.message)); }, [releaseId]);
+  useEffect(() => {
+    api
+      .release(releaseId)
+      .then(setRel)
+      .catch((e) => setError(e.message));
+  }, [releaseId]);
 
-  if (error) return <section className="panel"><p className="err small">{error}</p></section>;
+  if (error)
+    return (
+      <section className="panel">
+        <p className="err small">{error}</p>
+      </section>
+    );
   if (!rel) return <div className="spinner" />;
 
   const runouts = rel.identifiers.filter((i) => i.type === "Matrix / Runout");
@@ -150,19 +301,37 @@ function ReleaseDetails({ releaseId, onChange }: { releaseId: number; onChange: 
   return (
     <>
       <section className="panel">
-        <h3>{rel.artists_display} — {rel.title}</h3>
+        <h3>
+          {rel.artists_display} — {rel.title}
+        </h3>
         <dl className="kv">
-          <dt>Label</dt><dd>{rel.labels.map((l) => `${l.name}${l.catno ? ` – ${l.catno}` : ""}`).join(", ")}</dd>
-          <dt>Format</dt><dd>{rel.format_summary}</dd>
-          <dt>Country</dt><dd>{rel.country ?? "—"}</dd>
-          <dt>Released</dt><dd>{rel.released ?? rel.year ?? "—"}</dd>
-          {rel.genres.length > 0 && <><dt>Genre</dt><dd>{[...rel.genres, ...rel.styles].join(", ")}</dd></>}
+          <dt>Label</dt>
+          <dd>{rel.labels.map((l) => `${l.name}${l.catno ? ` – ${l.catno}` : ""}`).join(", ")}</dd>
+          <dt>Format</dt>
+          <dd>{rel.format_summary}</dd>
+          <dt>Country</dt>
+          <dd>{rel.country ?? "—"}</dd>
+          <dt>Released</dt>
+          <dd>{rel.released ?? rel.year ?? "—"}</dd>
+          {rel.genres.length > 0 && (
+            <>
+              <dt>Genre</dt>
+              <dd>{[...rel.genres, ...rel.styles].join(", ")}</dd>
+            </>
+          )}
         </dl>
         <div className="row" style={{ marginTop: 12 }}>
-          <a className="btn" href={`https://www.discogs.com/release/${rel.id}`} target="_blank" rel="noreferrer">
+          <a
+            className="btn"
+            href={`https://www.discogs.com/release/${rel.id}`}
+            target="_blank"
+            rel="noreferrer"
+          >
             View on Discogs ↗
           </a>
-          <button className="btn ghost" onClick={onChange}>Change match</button>
+          <button className="btn ghost" onClick={onChange}>
+            Change match
+          </button>
         </div>
       </section>
 
@@ -172,7 +341,8 @@ function ReleaseDetails({ releaseId, onChange }: { releaseId: number; onChange: 
           <ul className="tracks">
             {rel.tracks.map((t, i) => (
               <li key={i} className={t.parent_idx !== null ? "sub" : ""}>
-                <span className="pos">{t.position}</span><span>{t.title}</span>
+                <span className="pos">{t.position}</span>
+                <span>{t.title}</span>
                 <span className="dur">{t.duration}</span>
               </li>
             ))}
@@ -186,7 +356,8 @@ function ReleaseDetails({ releaseId, onChange }: { releaseId: number; onChange: 
           <dl className="kv">
             {[...barcodes, ...runouts].map((i, n) => (
               <div key={n} style={{ display: "contents" }}>
-                <dt>{i.description ?? i.type}</dt><dd className="mono">{i.value}</dd>
+                <dt>{i.description ?? i.type}</dt>
+                <dd className="mono">{i.value}</dd>
               </div>
             ))}
           </dl>

@@ -8,7 +8,7 @@ import ItemPage from "./pages/ItemPage";
 
 const router = createBrowserRouter([
   { path: "/", element: <Collection /> },
-  { path: "/add", element: <Capture /> },  // item is created on first photo
+  { path: "/add", element: <Capture /> }, // item is created on first photo
   { path: "/items/:id/capture", element: <Capture /> },
   { path: "/items/:id", element: <ItemPage /> },
 ]);

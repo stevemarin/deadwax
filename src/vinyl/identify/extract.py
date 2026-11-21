@@ -22,8 +22,8 @@ from pathlib import Path
 from PIL import Image
 
 DEFAULT_MODEL = "claude-haiku-5-5"
-MAX_SIDE = 1568      # roughly what the model sees anyway; keeps requests small
-RUNOUT_SIDE = 2400   # runouts are tiny text; send these larger
+MAX_SIDE = 1568  # roughly what the model sees anyway; keeps requests small
+RUNOUT_SIDE = 2400  # runouts are tiny text; send these larger
 
 _STR = {"type": ["string", "null"]}
 _CONF = {"type": "string", "enum": ["high", "medium", "low"]}
@@ -31,28 +31,62 @@ _CONF = {"type": "string", "enum": ["high", "medium", "low"]}
 EXTRACTION_SCHEMA = {
     "type": "object",
     "additionalProperties": False,
-    "required": ["artist", "title", "labels", "catalog_numbers", "barcode_digits",
-                 "matrix", "tracks", "year", "country", "disc_count", "format_notes",
-                 "mono_stereo", "label_design", "printed_addresses", "rights_society",
-                 "other_text", "notes"],
+    "required": [
+        "artist",
+        "title",
+        "labels",
+        "catalog_numbers",
+        "barcode_digits",
+        "matrix",
+        "tracks",
+        "year",
+        "country",
+        "disc_count",
+        "format_notes",
+        "mono_stereo",
+        "label_design",
+        "printed_addresses",
+        "rights_society",
+        "other_text",
+        "notes",
+    ],
     "properties": {
         "artist": _STR,
         "title": _STR,
-        "labels": {"type": "array", "items": {
-            "type": "object", "additionalProperties": False,
-            "required": ["name", "catno"],
-            "properties": {"name": {"type": "string"}, "catno": _STR}}},
+        "labels": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["name", "catno"],
+                "properties": {"name": {"type": "string"}, "catno": _STR},
+            },
+        },
         "catalog_numbers": {"type": "array", "items": {"type": "string"}},
         "barcode_digits": _STR,
-        "matrix": {"type": "array", "items": {
-            "type": "object", "additionalProperties": False,
-            "required": ["side", "text", "photo", "confidence"],
-            "properties": {"side": _STR, "text": {"type": "string"},
-                           "photo": {"type": "integer"}, "confidence": _CONF}}},
-        "tracks": {"type": "array", "items": {
-            "type": "object", "additionalProperties": False,
-            "required": ["position", "title"],
-            "properties": {"position": _STR, "title": {"type": "string"}}}},
+        "matrix": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["side", "text", "photo", "confidence"],
+                "properties": {
+                    "side": _STR,
+                    "text": {"type": "string"},
+                    "photo": {"type": "integer"},
+                    "confidence": _CONF,
+                },
+            },
+        },
+        "tracks": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["position", "title"],
+                "properties": {"position": _STR, "title": {"type": "string"}},
+            },
+        },
         "year": {"type": ["integer", "null"]},
         "country": _STR,
         "disc_count": {"type": ["integer", "null"]},
@@ -137,9 +171,16 @@ def build_content(photos: list[tuple[str, Path]], role_labels: dict[str, str]) -
     content: list[dict] = []
     for n, (role, path) in enumerate(photos, start=1):
         content.append({"type": "text", "text": f"Photo {n}: {role_labels.get(role, role)}"})
-        content.append({"type": "image", "source": {
-            "type": "base64", "media_type": "image/jpeg",
-            "data": _encode(path, RUNOUT_SIDE if role == "runout" else MAX_SIDE)}})
+        content.append(
+            {
+                "type": "image",
+                "source": {
+                    "type": "base64",
+                    "media_type": "image/jpeg",
+                    "data": _encode(path, RUNOUT_SIDE if role == "runout" else MAX_SIDE),
+                },
+            }
+        )
     content.append({"type": "text", "text": "Extract the identifying details from these photos."})
     return content
 
@@ -149,6 +190,7 @@ def extract(photos: list[tuple[str, Path]], role_labels: dict[str, str], client=
         if not available():
             raise ExtractionUnavailable("set ANTHROPIC_API_KEY to enable photo extraction")
         import anthropic
+
         client = anthropic.Anthropic()
 
     model = os.environ.get("VINYL_EXTRACT_MODEL", DEFAULT_MODEL)

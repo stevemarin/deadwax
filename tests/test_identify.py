@@ -11,7 +11,9 @@ from vinyl.identify.match import Evidence, assess, match
 
 def barcode_photo(path, digits="07464313501"):
     """A 'back cover' photo with a UPC printed on it, slightly rotated."""
-    bc = zxingcpp.write_barcode_to_image(zxingcpp.create_barcode(digits, zxingcpp.BarcodeFormat.UPCA), scale=4)
+    bc = zxingcpp.write_barcode_to_image(
+        zxingcpp.create_barcode(digits, zxingcpp.BarcodeFormat.UPCA), scale=4
+    )
     h, w = bc.shape[:2]
     code = ImageOps.expand(Image.frombytes("L", (w, h), bytes(memoryview(bc))), 30, fill=255)
     cover = Image.new("RGB", (2000, 2000), (230, 220, 200))
@@ -55,18 +57,31 @@ def test_catno_spacing_and_disc_count(db):
 
 
 def test_evidence_from_extraction():
-    ev = Evidence.from_extraction({
-        "artist": "X", "title": "Y", "labels": [{"name": "Svek", "catno": "SK 026"}],
-        "catalog_numbers": ["SK026"], "barcode_digits": None,
-        "matrix": [{"side": "A", "text": "MPO SK026-A", "photo": 3, "confidence": "high"}],
-        "tracks": [{"position": "A1", "title": "A Sea Apart"}], "year": None, "country": None,
-        "disc_count": 1, "format_notes": None, "other_text": [], "notes": ""}, ["123456789012"])
+    ev = Evidence.from_extraction(
+        {
+            "artist": "X",
+            "title": "Y",
+            "labels": [{"name": "Svek", "catno": "SK 026"}],
+            "catalog_numbers": ["SK026"],
+            "barcode_digits": None,
+            "matrix": [{"side": "A", "text": "MPO SK026-A", "photo": 3, "confidence": "high"}],
+            "tracks": [{"position": "A1", "title": "A Sea Apart"}],
+            "year": None,
+            "country": None,
+            "disc_count": 1,
+            "format_notes": None,
+            "other_text": [],
+            "notes": "",
+        },
+        ["123456789012"],
+    )
     assert ev.catnos == ["SK026", "SK 026"] and ev.runouts == ["MPO SK026-A"]
     assert ev.barcodes == ["123456789012"] and ev.label_names == ["Svek"]
 
 
 class FakeClaude:
     """Stands in for anthropic.Anthropic(); records the request."""
+
     def __init__(self, data):
         self.data, self.request = data, None
         self.beta = SimpleNamespace(messages=SimpleNamespace(create=self._create))
@@ -74,17 +89,22 @@ class FakeClaude:
     def _create(self, **kw):
         self.request = kw
         return SimpleNamespace(
-            stop_reason="end_turn", model=kw["model"],
+            stop_reason="end_turn",
+            model=kw["model"],
             content=[SimpleNamespace(type="text", text=json.dumps(self.data))],
-            usage=SimpleNamespace(input_tokens=6000, output_tokens=400))
+            usage=SimpleNamespace(input_tokens=6000, output_tokens=400),
+        )
 
 
 def test_extract_request_shape(tmp_path):
     Image.new("RGB", (4000, 3000), "blue").save(tmp_path / "f.jpg")
     Image.new("RGB", (4000, 3000), "gray").save(tmp_path / "r.jpg")
     fake = FakeClaude({"artist": "A"})
-    ex = extract([("front", tmp_path / "f.jpg"), ("runout", tmp_path / "r.jpg")],
-                 {"front": "front cover", "runout": "runout groove"}, client=fake)
+    ex = extract(
+        [("front", tmp_path / "f.jpg"), ("runout", tmp_path / "r.jpg")],
+        {"front": "front cover", "runout": "runout groove"},
+        client=fake,
+    )
     assert ex.data == {"artist": "A"} and ex.usage["input_tokens"] == 6000
     req = fake.request
     assert req["model"] == "claude-haiku-5-5"
@@ -96,6 +116,7 @@ def test_extract_request_shape(tmp_path):
 
 def test_build_content_downscales(tmp_path):
     import base64, io
+
     Image.new("RGB", (4000, 3000)).save(tmp_path / "f.jpg")
     content = build_content([("front", tmp_path / "f.jpg")], {})
     img = Image.open(io.BytesIO(base64.b64decode(content[1]["source"]["data"])))
@@ -111,6 +132,7 @@ def test_schema_is_strict():
                 walk(v)
         if "items" in s:
             walk(s["items"])
+
     walk(EXTRACTION_SCHEMA)
 
 
@@ -120,14 +142,30 @@ LARKS = dict(artist="The Larks", title="Sea Songs")
 
 
 def test_label_design_separates_same_catno_pressings(db):
-    first = match(db, Evidence(catnos=["PMC 1300"], mono_stereo="mono", **LARKS,
-                               descriptors=["black/yellow label, Parlophone logo at top",
-                                            "printed by Garrod & Lofthouse"]))
+    first = match(
+        db,
+        Evidence(
+            catnos=["PMC 1300"],
+            mono_stereo="mono",
+            **LARKS,
+            descriptors=[
+                "black/yellow label, Parlophone logo at top",
+                "printed by Garrod & Lofthouse",
+            ],
+        ),
+    )
     assert first[0].release_id == 6
     assert any(r.startswith("details match") and "yellow" in r for r in first[0].reasons)
 
-    later = match(db, Evidence(catnos=["PMC 1300"], mono_stereo="mono", **LARKS,
-                               descriptors=["black and silver label", "Ernest J. Day"]))
+    later = match(
+        db,
+        Evidence(
+            catnos=["PMC 1300"],
+            mono_stereo="mono",
+            **LARKS,
+            descriptors=["black and silver label", "Ernest J. Day"],
+        ),
+    )
     assert later[0].release_id == 7
 
 
@@ -139,9 +177,16 @@ def test_mono_stereo_without_catno(db):
 
 
 def test_evidence_collects_descriptors():
-    ev = Evidence.from_extraction({"mono_stereo": "unknown", "label_design": "red label",
-                                   "printed_addresses": ["Hayes, Middx"], "rights_society": "NCB",
-                                   "format_notes": None, "other_text": ["Made in England"]})
+    ev = Evidence.from_extraction(
+        {
+            "mono_stereo": "unknown",
+            "label_design": "red label",
+            "printed_addresses": ["Hayes, Middx"],
+            "rights_society": "NCB",
+            "format_notes": None,
+            "other_text": ["Made in England"],
+        }
+    )
     assert ev.mono_stereo is None
     assert ev.descriptors == ["red label", "NCB", "Hayes, Middx", "Made in England"]
 
@@ -158,8 +203,12 @@ def test_fallbacks_only_for_models_that_support_them(tmp_path, monkeypatch):
 def test_detail_shared_by_all_contenders_scores_nothing(db):
     """Regression (real data): a detail every close pressing shares must not count,
     even though unrelated retrieved releases lack it."""
-    cands = match(db, Evidence(catnos=["PMC 1300"], mono_stereo="mono", **LARKS,
-                               descriptors=["Sold in U.K. rim text"]))
+    cands = match(
+        db,
+        Evidence(
+            catnos=["PMC 1300"], mono_stereo="mono", **LARKS, descriptors=["Sold in U.K. rim text"]
+        ),
+    )
     top = [c for c in cands if c.release_id in (6, 7)]
     assert len(top) == 2 and top[0].score == top[1].score
     assert not any(r.startswith("details match") for c in top for r in c.reasons)

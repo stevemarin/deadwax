@@ -12,13 +12,17 @@ from pathlib import Path
 import zxingcpp
 from PIL import Image, ImageOps
 
-_FORMATS = [zxingcpp.BarcodeFormat.EAN13, zxingcpp.BarcodeFormat.UPCA,
-            zxingcpp.BarcodeFormat.UPCE, zxingcpp.BarcodeFormat.EAN8]
+_FORMATS = [
+    zxingcpp.BarcodeFormat.EAN13,
+    zxingcpp.BarcodeFormat.UPCA,
+    zxingcpp.BarcodeFormat.UPCE,
+    zxingcpp.BarcodeFormat.EAN8,
+]
 
 
 @dataclass
 class BarcodeRead:
-    text: str      # digits as decoded (UPC-A comes back as 13-digit EAN)
+    text: str  # digits as decoded (UPC-A comes back as 13-digit EAN)
     format: str
     photo_id: str
 

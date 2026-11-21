@@ -30,22 +30,41 @@ COMPARE_SCHEMA = {
         "choice": {"type": ["integer", "null"]},
         "confidence": {"type": "string", "enum": ["high", "medium", "low"]},
         "reasoning": {"type": "string"},
-        "ruled_out": {"type": "array", "items": {
-            "type": "object", "additionalProperties": False,
-            "required": ["release_id", "why"],
-            "properties": {"release_id": {"type": "integer"}, "why": {"type": "string"}}}},
-        "question": {"anyOf": [{"type": "null"}, {
-            "type": "object", "additionalProperties": False,
-            "required": ["text", "photo_hint", "options"],
-            "properties": {
-                "text": {"type": "string"},
-                "photo_hint": {"type": ["string", "null"]},
-                "options": {"type": "array", "items": {
-                    "type": "object", "additionalProperties": False,
-                    "required": ["label", "release_ids"],
-                    "properties": {"label": {"type": "string"},
-                                   "release_ids": {"type": "array",
-                                                   "items": {"type": "integer"}}}}}}}]},
+        "ruled_out": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["release_id", "why"],
+                "properties": {"release_id": {"type": "integer"}, "why": {"type": "string"}},
+            },
+        },
+        "question": {
+            "anyOf": [
+                {"type": "null"},
+                {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "required": ["text", "photo_hint", "options"],
+                    "properties": {
+                        "text": {"type": "string"},
+                        "photo_hint": {"type": ["string", "null"]},
+                        "options": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "additionalProperties": False,
+                                "required": ["label", "release_ids"],
+                                "properties": {
+                                    "label": {"type": "string"},
+                                    "release_ids": {"type": "array", "items": {"type": "integer"}},
+                                },
+                            },
+                        },
+                    },
+                },
+            ]
+        },
     },
 }
 
@@ -81,24 +100,36 @@ def candidate_dossiers(con: sqlite3.Connection, release_ids: list[int]) -> str:
     """Full Discogs entry per candidate, as compact text for the prompt."""
     blocks = []
     for n, rid in enumerate(release_ids, start=1):
-        r = con.execute("SELECT title, artists_display, country, released, notes, "
-                        "format_summary FROM releases WHERE id=?", (rid,)).fetchone()
+        r = con.execute(
+            "SELECT title, artists_display, country, released, notes, "
+            "format_summary FROM releases WHERE id=?",
+            (rid,),
+        ).fetchone()
         if r is None:
             continue
         title, artist, country, released, notes, fmt = r
-        labels = con.execute("SELECT name, catno FROM release_labels WHERE release_id=? "
-                             "ORDER BY position", (rid,)).fetchall()
-        idents = con.execute("SELECT type, description, value FROM release_identifiers "
-                             "WHERE release_id=? ORDER BY rowid", (rid,)).fetchall()
-        companies = con.execute("SELECT entity_type_name, name FROM release_companies "
-                                "WHERE release_id=?", (rid,)).fetchall()
-        tracks = con.execute("SELECT position, title FROM release_tracks WHERE release_id=? "
-                             "ORDER BY idx LIMIT 30", (rid,)).fetchall()
-        lines = [f"## Candidate {n} — release_id {rid}",
-                 f"{artist} — {title}",
-                 "Label / cat#: " + "; ".join(f"{name} – {catno or 'none'}" for name, catno in labels),
-                 f"Format: {fmt}",
-                 f"Country: {country or '?'} · Released: {released or '?'}"]
+        labels = con.execute(
+            "SELECT name, catno FROM release_labels WHERE release_id=? ORDER BY position", (rid,)
+        ).fetchall()
+        idents = con.execute(
+            "SELECT type, description, value FROM release_identifiers "
+            "WHERE release_id=? ORDER BY rowid",
+            (rid,),
+        ).fetchall()
+        companies = con.execute(
+            "SELECT entity_type_name, name FROM release_companies WHERE release_id=?", (rid,)
+        ).fetchall()
+        tracks = con.execute(
+            "SELECT position, title FROM release_tracks WHERE release_id=? ORDER BY idx LIMIT 30",
+            (rid,),
+        ).fetchall()
+        lines = [
+            f"## Candidate {n} — release_id {rid}",
+            f"{artist} — {title}",
+            "Label / cat#: " + "; ".join(f"{name} – {catno or 'none'}" for name, catno in labels),
+            f"Format: {fmt}",
+            f"Country: {country or '?'} · Released: {released or '?'}",
+        ]
         if idents:
             lines.append("Identifiers:")
             lines += [f"  {t}{f' ({d})' if d else ''}: {v}" for t, d, v in idents]
@@ -117,23 +148,38 @@ def _answers_text(answers: list[dict]) -> str:
     if not answers:
         return ""
     return "\n\nPrevious questions and the collector's answers:\n" + "\n".join(
-        f"- Q: {a['question']}\n  A: {a['answer']}" for a in answers)
+        f"- Q: {a['question']}\n  A: {a['answer']}" for a in answers
+    )
 
 
-def compare(photos, role_labels: dict[str, str], dossiers: str, extraction: dict | None,
-            candidate_ids: list[int], answers: list[dict] | None = None, client=None) -> dict:
+def compare(
+    photos,
+    role_labels: dict[str, str],
+    dossiers: str,
+    extraction: dict | None,
+    candidate_ids: list[int],
+    answers: list[dict] | None = None,
+    client=None,
+) -> dict:
     """photos: (role, path). Returns the parsed COMPARE_SCHEMA object, with
     choice/release ids filtered to the candidate list."""
     if client is None:
         import anthropic
+
         client = anthropic.Anthropic()
 
     content = build_content(photos, role_labels)[:-1]  # drop the extraction instruction
     read = json.dumps(extraction, ensure_ascii=False) if extraction else "(no extraction)"
-    content.append({"type": "text", "text": (
-        f"What was already read from the photos:\n{read}\n\n"
-        f"# Candidates\n\n{dossiers}{_answers_text(answers or [])}\n\n"
-        "Which candidate is the record in the photos?")})
+    content.append(
+        {
+            "type": "text",
+            "text": (
+                f"What was already read from the photos:\n{read}\n\n"
+                f"# Candidates\n\n{dossiers}{_answers_text(answers or [])}\n\n"
+                "Which candidate is the record in the photos?"
+            ),
+        }
+    )
 
     model = os.environ.get("VINYL_COMPARE_MODEL", DEFAULT_MODEL)
     response = client.beta.messages.create(
@@ -154,8 +200,10 @@ def compare(photos, role_labels: dict[str, str], dossiers: str, extraction: dict
     data = json.loads(next(b.text for b in response.content if b.type == "text"))
     return _sanitize(data, candidate_ids) | {
         "model": response.model,
-        "usage": {"input_tokens": response.usage.input_tokens,
-                  "output_tokens": response.usage.output_tokens},
+        "usage": {
+            "input_tokens": response.usage.input_tokens,
+            "output_tokens": response.usage.output_tokens,
+        },
     }
 
 
@@ -167,8 +215,10 @@ def _sanitize(data: dict, candidate_ids: list[int]) -> dict:
     data["ruled_out"] = [r for r in data.get("ruled_out") or [] if r.get("release_id") in ok]
     q = data.get("question")
     if q:
-        q["options"] = [{**o, "release_ids": [i for i in o["release_ids"] if i in ok]}
-                        for o in q.get("options") or []]
+        q["options"] = [
+            {**o, "release_ids": [i for i in o["release_ids"] if i in ok]}
+            for o in q.get("options") or []
+        ]
         q["options"] = [o for o in q["options"] if o["release_ids"]]
         if len(q["options"]) < 2:
             data["question"] = None
@@ -199,11 +249,19 @@ def apply_answer(state: dict, option_index: int | None) -> dict:
         opt = q["options"][option_index]
         answer = {"question": q["text"], "answer": opt["label"]}
         remaining = [i for i in state["candidate_ids"] if i in opt["release_ids"]]
-    new = {**state, "answers": [*state.get("answers", []), answer],
-           "candidate_ids": remaining, "question": None}
+    new = {
+        **state,
+        "answers": [*state.get("answers", []), answer],
+        "candidate_ids": remaining,
+        "question": None,
+    }
     if len(remaining) == 1:
-        new.update(choice=remaining[0], confidence="high", needs_rerun=False,
-                   reasoning=f"Your answer — “{answer['answer']}” — leaves one candidate.")
+        new.update(
+            choice=remaining[0],
+            confidence="high",
+            needs_rerun=False,
+            reasoning=f"Your answer — “{answer['answer']}” — leaves one candidate.",
+        )
     else:
         new.update(choice=None, needs_rerun=True)
     return new

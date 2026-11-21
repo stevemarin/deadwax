@@ -12,20 +12,21 @@ from __future__ import annotations
 
 import asyncio
 import os
+import sqlite3
 import uuid
 from pathlib import Path
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from vinyl.identify import compare as cmp
 from vinyl.identify.service import identify, run_compare
 
 from .discogs_db import DiscogsDB, NotBuilt
 from .images import BadImage, save_upload
-from .store import ROLES, Store
+from .store import ROLES, SEARCH_FIELDS, Store
 
 MAX_UPLOAD = 40 * 1024 * 1024
 # Roles that hold one photo: uploading again replaces it. Others accumulate.
@@ -40,19 +41,43 @@ class ItemPatch(BaseModel):
     status: str | None = None
     release_id: int | None = None
     notes: str | None = None
+    rating: int | None = Field(None, ge=1, le=5)  # null clears
+    price: float | None = Field(None, ge=0)
 
 
-def create_app(data_dir: Path | None = None, discogs_path: Path | None = None,
-               web_dist: Path | None = None, claude_client=None) -> FastAPI:
+def release_details(rel: dict) -> dict:
+    """Fields copied from a Discogs release onto an item, so the collection lists,
+    sorts and searches without the Discogs DB."""
+    first_label = rel["labels"][0] if rel["labels"] else {}
+    return dict(
+        master_id=rel["master_id"],
+        artist=rel["artists_display"],
+        title=rel["title"],
+        year=rel["year"],
+        released=rel["released"],
+        label=first_label.get("name"),
+        catno=first_label.get("catno"),
+        tracks="\n".join(t["title"] for t in rel["tracks"] if t["title"]),
+    )
+
+
+def create_app(
+    data_dir: Path | None = None,
+    discogs_path: Path | None = None,
+    web_dist: Path | None = None,
+    claude_client=None,
+) -> FastAPI:
     """claude_client: inject a stand-in for anthropic.Anthropic() (tests)."""
     data_dir = data_dir or Path(os.environ.get("VINYL_DATA", "data"))
     discogs_path = discogs_path or Path(
-        os.environ.get("VINYL_DISCOGS", data_dir / "db" / "current.sqlite"))
+        os.environ.get("VINYL_DISCOGS", data_dir / "db" / "current.sqlite")
+    )
     web_dist = web_dist or Path(os.environ.get("VINYL_WEB_DIST", "web/dist"))
 
     store = Store(data_dir / "collection.sqlite", data_dir / "photos")
     discogs = DiscogsDB(discogs_path)
     app = FastAPI(title="vinyl")
+    _fill_release_details(store, discogs)
 
     def photo_path(item_id: str, photo_id: str) -> Path:
         return store.photo_paths(item_id, photo_id)[0]
@@ -72,6 +97,15 @@ def create_app(data_dir: Path | None = None, discogs_path: Path | None = None,
     @app.get("/api/items")
     def list_items(status: str | None = None):
         return store.list_items(status)
+
+    @app.get("/api/items/search")  # before /api/items/{item_id}, which would swallow it
+    def search_items(q: str, field: str | None = None):
+        """Full-text search of your collection. `fields` counts matches per field
+        (artist, album, song, ...) so the UI can offer to narrow to one."""
+        if field is not None and field not in SEARCH_FIELDS:
+            raise HTTPException(422, f"field must be one of {', '.join(SEARCH_FIELDS)}")
+        items, counts = store.search(q, field)
+        return {"items": items, "fields": counts}
 
     @app.post("/api/items", status_code=201)
     def create_item():
@@ -95,10 +129,7 @@ def create_app(data_dir: Path | None = None, discogs_path: Path | None = None,
                 raise HTTPException(503, str(e))
             if rel is None:
                 raise HTTPException(404, "release not found")
-            first_label = rel["labels"][0] if rel["labels"] else {}
-            fields.update(master_id=rel["master_id"], artist=rel["artists_display"],
-                          title=rel["title"], year=rel["year"],
-                          label=first_label.get("name"), catno=first_label.get("catno"))
+            fields.update(release_details(rel))
             fields.setdefault("status", "confirmed")
         return store.update_item(item_id, **fields)
 
@@ -140,7 +171,8 @@ def create_app(data_dir: Path | None = None, discogs_path: Path | None = None,
         if not item["photos"]:
             raise HTTPException(422, "take some photos first")
         result = await asyncio.to_thread(
-            identify, item, photo_path, discogs, use_claude=claude, claude_client=claude_client)
+            identify, item, photo_path, discogs, use_claude=claude, claude_client=claude_client
+        )
         store.save_identify(item_id, result)
         return store.get_item(item_id)
 
@@ -158,8 +190,15 @@ def create_app(data_dir: Path | None = None, discogs_path: Path | None = None,
         state = cmp.apply_answer(state, answer.option)
         if state["needs_rerun"]:
             state = await asyncio.to_thread(
-                run_compare, item, photo_path, discogs, result.get("extraction"), state,
-                claude_client=claude_client, warnings=result.setdefault("warnings", []))
+                run_compare,
+                item,
+                photo_path,
+                discogs,
+                result.get("extraction"),
+                state,
+                claude_client=claude_client,
+                warnings=result.setdefault("warnings", []),
+            )
         result["compare"] = state
         store.save_identify(item_id, result)
         return store.get_item(item_id)
@@ -196,6 +235,22 @@ def create_app(data_dir: Path | None = None, discogs_path: Path | None = None,
             return FileResponse(web_dist / "index.html")  # client-side routes
 
     return app
+
+
+def _fill_release_details(store: Store, discogs: DiscogsDB) -> None:
+    """Items matched before release dates/tracks were stored get them now (once:
+    a release missing from the DB is marked with empty tracks so it isn't retried).
+    Skipped quietly while the Discogs DB isn't built."""
+    todo = store.missing_release_details()
+    if not todo or not discogs.available():
+        return
+    for item_id, release_id in todo:
+        try:
+            rel = discogs.release(release_id)
+        except (NotBuilt, sqlite3.Error):
+            return  # DB missing or mid-rebuild; try again next start
+        fields = release_details(rel) if rel else {"tracks": ""}
+        store.update_item(item_id, touch=False, **fields)
 
 
 app = create_app()

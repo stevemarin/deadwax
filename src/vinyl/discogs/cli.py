@@ -1,10 +1,10 @@
 """vinyl-data: download Discogs dumps and build the SQLite database.
 
-    vinyl-data list                      # dumps available this year
-    vinyl-data download [--date D]       # fetch + verify (default: latest)
-    vinyl-data build [--date D]          # parse into data/db/discogs_D.sqlite
-    vinyl-data update                    # download + build latest, repoint current
-    vinyl-data stats [DB]
+vinyl-data list                      # dumps available this year
+vinyl-data download [--date D]       # fetch + verify (default: latest)
+vinyl-data build [--date D]          # parse into data/db/discogs_D.sqlite
+vinyl-data update                    # download + build latest, repoint current
+vinyl-data stats [DB]
 """
 
 from __future__ import annotations
@@ -47,8 +47,15 @@ def _point_current(db: Path) -> None:
 def cmd_build(args) -> None:
     date = _date(args)
     out = args.out or DBS / f"discogs_{date}.sqlite"
-    build(args.dumps / date, date, out, workers=args.workers, limit=args.limit,
-          kinds=tuple(args.kinds), fts=not args.no_fts)
+    build(
+        args.dumps / date,
+        date,
+        out,
+        workers=args.workers,
+        limit=args.limit,
+        kinds=tuple(args.kinds),
+        fts=not args.no_fts,
+    )
     print(f"Built {out}")
     if args.out is None and args.limit is None:
         _point_current(out)
@@ -68,8 +75,9 @@ def cmd_stats(args) -> None:
 
 
 def main(argv: list[str] | None = None) -> None:
-    p = argparse.ArgumentParser(prog="vinyl-data", description=__doc__,
-                                formatter_class=argparse.RawDescriptionHelpFormatter)
+    p = argparse.ArgumentParser(
+        prog="vinyl-data", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     sub = p.add_subparsers(dest="cmd", required=True)
 
     s = sub.add_parser("list")

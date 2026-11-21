@@ -32,7 +32,7 @@ DATE_ARG    := $(if $(DATE),--date $(DATE))
 KINDS_ARG   := $(if $(KINDS),--kinds $(KINDS))
 WORKERS_ARG := $(if $(WORKERS),--workers $(WORKERS))
 
-.PHONY: help install web-install test test-fast list \
+.PHONY: help install web-install test test-fast fmt check list \
         download download-releases build build-no-fts sample update stats \
         api web dev web-build serve \
         start stop stop-all status logs \
@@ -53,6 +53,16 @@ web-install: ## Install web dependencies only
 
 test: ## Run Python tests + web typecheck
 	$(UV) run pytest -q
+	cd web && npx tsc -b
+
+fmt: ## Format Python (ruff) and web (prettier)
+	$(UV) run ruff format .
+	cd web && npx prettier --write --log-level warn .
+
+check: ## Formatting check + type checks: ruff, mypy, prettier, tsc
+	$(UV) run ruff format --check .
+	$(UV) run mypy
+	cd web && npx prettier --check --log-level warn .
 	cd web && npx tsc -b
 
 test-fast: ## Run Python tests, stop at first failure

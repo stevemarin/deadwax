@@ -23,12 +23,18 @@ export default function Capture() {
   const creating = useRef<Promise<Item> | null>(null);
 
   useEffect(() => {
-    if (!id) { setItem(null); return; }
-    api.getItem(id).then((it) => {
-      setItem(it);
-      // reveal extra slots that already have photos
-      setExtra(EXTRA_ROLES.filter((r) => it.photos.some((p) => p.role === r)));
-    }).catch((e) => setError(e.message));
+    if (!id) {
+      setItem(null);
+      return;
+    }
+    api
+      .getItem(id)
+      .then((it) => {
+        setItem(it);
+        // reveal extra slots that already have photos
+        setExtra(EXTRA_ROLES.filter((r) => it.photos.some((p) => p.role === r)));
+      })
+      .catch((e) => setError(e.message));
   }, [id]);
 
   const ensureItem = async (): Promise<Item> => {
@@ -49,12 +55,22 @@ export default function Capture() {
     try {
       const it = await ensureItem();
       const photo = await api.uploadPhoto(it.id, role, file, (p) =>
-        setSlots((s) => ({ ...s, [key]: { ...s[key], progress: p } })));
-      setItem((cur) => cur && {
-        ...cur,
-        photos: [...cur.photos.filter((p) => MULTI_ROLES.includes(role) || p.role !== role), photo],
+        setSlots((s) => ({ ...s, [key]: { ...s[key], progress: p } })),
+      );
+      setItem(
+        (cur) =>
+          cur && {
+            ...cur,
+            photos: [
+              ...cur.photos.filter((p) => MULTI_ROLES.includes(role) || p.role !== role),
+              photo,
+            ],
+          },
+      );
+      setSlots((s) => {
+        const { [key]: _, ...rest } = s;
+        return rest;
       });
-      setSlots((s) => { const { [key]: _, ...rest } = s; return rest; });
     } catch (e) {
       setSlots((s) => ({ ...s, [key]: { error: (e as Error).message } }));
     } finally {
@@ -85,12 +101,20 @@ export default function Capture() {
     input.click();
   };
 
-  if (error) return <div className="page"><p className="err">{error}</p><Link to="/">Back</Link></div>;
+  if (error)
+    return (
+      <div className="page">
+        <p className="err">{error}</p>
+        <Link to="/">Back</Link>
+      </div>
+    );
 
   return (
     <div className="page">
       <header className="topbar">
-        <Link to={item && count ? `/items/${item.id}` : "/"} className="back" aria-label="Back">‹</Link>
+        <Link to={item && count ? `/items/${item.id}` : "/"} className="back" aria-label="Back">
+          ‹
+        </Link>
         <h2>{item?.title ?? "Photograph a record"}</h2>
       </header>
       <p className="muted small" style={{ marginTop: 0 }}>
@@ -99,8 +123,14 @@ export default function Capture() {
 
       <div className="slots">
         {[...BASE_ROLES, ...extra].map((role) => (
-          <PhotoSlot key={role} role={role} photo={photoFor(role)} state={slots[role]}
-                     onFile={upload} onRemove={remove} />
+          <PhotoSlot
+            key={role}
+            role={role}
+            photo={photoFor(role)}
+            state={slots[role]}
+            onFile={upload}
+            onRemove={remove}
+          />
         ))}
         {multiPhotos.map((p) => (
           <PhotoSlot key={p.id} role={p.role} photo={p} onFile={() => {}} onRemove={remove} />
@@ -111,20 +141,31 @@ export default function Capture() {
       </div>
 
       <div className="add-more">
-        {EXTRA_ROLES.filter((r) => !extra.includes(r)).slice(0, 2).map((r) => (
-          <button key={r} className="chip" onClick={() => setExtra((e) => [...e, r])}>
+        {EXTRA_ROLES.filter((r) => !extra.includes(r))
+          .slice(0, 2)
+          .map((r) => (
+            <button key={r} className="chip" onClick={() => setExtra((e) => [...e, r])}>
+              ＋ {ROLE_LABELS[r]}
+            </button>
+          ))}
+        {MULTI_ROLES.map((r) => (
+          <button key={r} className="chip" onClick={() => addMulti(r)}>
             ＋ {ROLE_LABELS[r]}
           </button>
-        ))}
-        {MULTI_ROLES.map((r) => (
-          <button key={r} className="chip" onClick={() => addMulti(r)}>＋ {ROLE_LABELS[r]}</button>
         ))}
       </div>
 
       <div className="bottom-bar">
-        <button className="btn primary block" disabled={!item || count === 0 || uploading}
-                onClick={() => item && navigate(`/items/${item.id}`)}>
-          {uploading ? "Uploading…" : count ? `Identify (${count} photo${count === 1 ? "" : "s"})` : "Take at least one photo"}
+        <button
+          className="btn primary block"
+          disabled={!item || count === 0 || uploading}
+          onClick={() => item && navigate(`/items/${item.id}`)}
+        >
+          {uploading
+            ? "Uploading…"
+            : count
+              ? `Identify (${count} photo${count === 1 ? "" : "s"})`
+              : "Take at least one photo"}
         </button>
       </div>
     </div>

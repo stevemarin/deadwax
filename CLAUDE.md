@@ -21,6 +21,11 @@ data/                 gitignored: dumps/, db/, collection.sqlite, photos/, run/ 
 Use the Makefile (`make help` lists everything):
 
 - `make test` — pytest + web typecheck. Run before calling work done.
+- `make fmt` / `make check` — ruff format + prettier / format check + mypy + tsc.
+  A Claude Code hook (`.claude/hooks/check.sh`) formats each edited file and type-checks
+  it (mypy for .py, tsc for web .ts/.tsx); fix what it reports. mypy still has known
+  errors in older modules (match.py, images.py, barcodes.py, ...), so `make check` fails
+  until those are cleaned up.
 - `make dev` — API :8000 with reload + Vite :5173 with hot reload (proxies /api, /photos).
 - `make start` / `make stop` — background production server (builds web/dist, serves on :8000).
   `make start JOB=update` runs a data refresh alongside; `make status`, `make logs JOB=...`.
@@ -87,9 +92,9 @@ Use the Makefile (`make help` lists everything):
 
 ## Conventions
 
-- Python: type hints, small modules, docstrings that explain *why*. Tests next to the
+- Python: ruff format (line length 100), mypy-clean type hints, small modules, docstrings that explain *why*. Tests next to the
   behaviour they pin (normalization, chunking, build contents, API, matching).
 - Normalize identifiers only through `vinyl/discogs/normalize.py` so build-time keys
   and query-time keys always agree.
-- Front-end: plain CSS with tokens in `web/src/styles.css` (light + dark), no UI kit;
+- Front-end: prettier (print width 100); plain CSS with tokens in `web/src/styles.css` (light + dark), no UI kit;
   inputs ≥16px (iOS zoom), safe-area insets, 44px touch targets.

@@ -33,6 +33,13 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["src/vinyl"]
 
+[tool.ruff]
+line-length = 100
+
+[tool.mypy]
+# `uv run mypy` with no arguments checks the same files the editor does.
+files = ["src", "tests"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["tests"]

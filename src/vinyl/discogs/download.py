@@ -18,28 +18,40 @@ from tqdm import tqdm
 
 BASE = "https://data.discogs.com/"
 KINDS = ("labels", "artists", "masters", "releases")
-_LINK = re.compile(r'\?download=(data%2F(\d{4})%2Fdiscogs_(\d{8})_(\w+)\.(xml\.gz|txt))')
+_LINK = re.compile(r"\?download=(data%2F(\d{4})%2Fdiscogs_(\d{8})_(\w+)\.(xml\.gz|txt))")
 
 
 @dataclass(frozen=True)
 class DumpFile:
-    date: str      # 'YYYYMMDD'
-    kind: str      # 'releases' | ... | 'CHECKSUM'
+    date: str  # 'YYYYMMDD'
+    kind: str  # 'releases' | ... | 'CHECKSUM'
     filename: str
     url: str
 
 
 def _client() -> httpx.Client:
-    return httpx.Client(follow_redirects=True, timeout=httpx.Timeout(60.0, read=300.0),
-                        headers={"User-Agent": "vinyl-collection-ingest/0.1"})
+    return httpx.Client(
+        follow_redirects=True,
+        timeout=httpx.Timeout(60.0, read=300.0),
+        headers={"User-Agent": "vinyl-collection-ingest/0.1"},
+    )
 
 
 def list_dumps(year: int | None = None) -> dict[str, list[DumpFile]]:
     """date -> files available. Defaults to the latest year folder that has dumps."""
     with _client() as c:
-        years = [year] if year else sorted(
-            {int(y) for y in re.findall(r"prefix=data%2F(\d{4})%2F", c.get(BASE, params={"prefix": "data/"}).text)},
-            reverse=True,
+        years = (
+            [year]
+            if year
+            else sorted(
+                {
+                    int(y)
+                    for y in re.findall(
+                        r"prefix=data%2F(\d{4})%2F", c.get(BASE, params={"prefix": "data/"}).text
+                    )
+                },
+                reverse=True,
+            )
         )
         for y in years:
             html = c.get(BASE, params={"prefix": f"data/{y}/"}).text
@@ -56,8 +68,7 @@ def list_dumps(year: int | None = None) -> dict[str, list[DumpFile]]:
 
 def latest_date() -> str:
     dumps = list_dumps()
-    complete = [d for d, files in dumps.items()
-                if {f.kind for f in files} >= {*KINDS, "CHECKSUM"}]
+    complete = [d for d, files in dumps.items() if {f.kind for f in files} >= {*KINDS, "CHECKSUM"}]
     if not complete:
         raise RuntimeError("no complete dump found")
     return complete[-1]
@@ -87,8 +98,16 @@ def fetch_checksums(date: str, dest: Path) -> dict[str, str]:
 
 def sha256_file(path: Path, chunk: int = 1 << 22) -> str:
     h = hashlib.sha256()
-    with open(path, "rb") as fh, tqdm(total=path.stat().st_size, unit="B", unit_scale=True,
-                                      desc=f"verify {path.name}", leave=False) as bar:
+    with (
+        open(path, "rb") as fh,
+        tqdm(
+            total=path.stat().st_size,
+            unit="B",
+            unit_scale=True,
+            desc=f"verify {path.name}",
+            leave=False,
+        ) as bar,
+    ):
         while data := fh.read(chunk):
             h.update(data)
             bar.update(len(data))
@@ -121,9 +140,11 @@ def download(date: str, dest: Path, kinds: tuple[str, ...] = KINDS, retries: int
                     # Rate limited: wait as long as the server asks. Doesn't count
                     # as a failed attempt, and never retry sooner than told.
                     wait = int(e.response.headers.get("retry-after", "600")) + 30
-                    print(f"  rate limited; waiting {wait // 60} min "
-                          f"(until {time.strftime('%H:%M', time.localtime(time.time() + wait))})",
-                          flush=True)
+                    print(
+                        f"  rate limited; waiting {wait // 60} min "
+                        f"(until {time.strftime('%H:%M', time.localtime(time.time() + wait))})",
+                        flush=True,
+                    )
                     time.sleep(wait)
                     continue
                 attempt += 1
@@ -151,8 +172,10 @@ def _stream_to(url: str, path: Path, expected: str) -> None:
     with _client() as c, c.stream("GET", url) as r:
         r.raise_for_status()
         total = int(r.headers.get("content-length", 0)) or None
-        with open(part, "wb") as fh, tqdm(total=total, unit="B", unit_scale=True,
-                                          desc=path.name) as bar:
+        with (
+            open(part, "wb") as fh,
+            tqdm(total=total, unit="B", unit_scale=True, desc=path.name) as bar,
+        ):
             for data in r.iter_raw(1 << 20):
                 fh.write(data)
                 h.update(data)

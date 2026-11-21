@@ -8,6 +8,15 @@ FIXTURES = Path(__file__).parent / "fixtures"
 DATE = "20261101"
 
 
+@pytest.fixture(autouse=True)
+def no_real_claude(monkeypatch):
+    """Tests never reach the real API: `make` exports ANTHROPIC_API_KEY from .env,
+    and the app enables Claude whenever it sees one. Tests that need Claude inject
+    a stand-in client."""
+    for var in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"):
+        monkeypatch.delenv(var, raising=False)
+
+
 @pytest.fixture(scope="session")
 def dump_dir(tmp_path_factory) -> Path:
     """Fixture dumps as .xml.gz, the way the downloader leaves them."""

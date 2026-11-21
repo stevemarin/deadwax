@@ -2,7 +2,9 @@ data/
 __pycache__/
 *.pyc
 .venv/
+.mypy_cache/
 .pytest_cache/
+.ruff_cache/
 *.sqlite
 *.sqlite-*
 web/node_modules/

@@ -89,6 +89,7 @@ def artists_display(credits: list[tuple]) -> str | None:
 
 # -- artists -----------------------------------------------------------------
 
+
 def parse_artist(el) -> Rows:
     rows: Rows = defaultdict(list)
     aid = _int(_t(el, "id"))
@@ -109,6 +110,7 @@ def parse_artist(el) -> Rows:
 
 
 # -- labels ------------------------------------------------------------------
+
 
 def parse_label(el) -> Rows:
     rows: Rows = defaultdict(list)
@@ -133,6 +135,7 @@ def parse_label(el) -> Rows:
 
 
 # -- masters -----------------------------------------------------------------
+
 
 def parse_master(el) -> Rows:
     rows: Rows = defaultdict(list)
@@ -162,6 +165,7 @@ def parse_master(el) -> Rows:
 
 # -- releases ----------------------------------------------------------------
 
+
 def _format_summary(formats: list[tuple]) -> str | None:
     """[(name, qty, text, descriptions)] -> '2×Vinyl (LP, Album), CD (Album)'."""
     parts = []
@@ -184,8 +188,14 @@ def _parse_tracks(rid: int, el, rows: Rows) -> None:
         my_idx = idx
         idx += 1
         rows["release_tracks"].append(
-            (rid, my_idx, parent_idx, _t(track, "position"), _t(track, "title"),
-             _t(track, "duration"))
+            (
+                rid,
+                my_idx,
+                parent_idx,
+                _t(track, "position"),
+                _t(track, "title"),
+                _t(track, "duration"),
+            )
         )
         for kind, path in (("main", "artists/artist"), ("extra", "extraartists/artist")):
             for _pos, aid, name, anv, join, role in _artist_credits(track, path):
@@ -268,13 +278,24 @@ def parse_release(el) -> Rows:
         id_type = ident.get("type")
         value = ident.get("value")
         rows["release_identifiers"].append(
-            (rid, id_type, (ident.get("description") or "").strip() or None, value,
-             N.identifier_key(id_type, value))
+            (
+                rid,
+                id_type,
+                (ident.get("description") or "").strip() or None,
+                value,
+                N.identifier_key(id_type, value),
+            )
         )
     for c in el.iterfind("companies/company"):
         rows["release_companies"].append(
-            (rid, _int(_t(c, "id")), _t(c, "name"), _t(c, "catno"),
-             _int(_t(c, "entity_type")), _t(c, "entity_type_name"))
+            (
+                rid,
+                _int(_t(c, "id")),
+                _t(c, "name"),
+                _t(c, "catno"),
+                _int(_t(c, "entity_type")),
+                _t(c, "entity_type_name"),
+            )
         )
     _videos("release", rid, el, rows)
     return rows
@@ -295,8 +316,9 @@ def open_dump(path) -> BinaryIO:
     return gzip.open(path, "rb") if str(path).endswith(".gz") else open(path, "rb")
 
 
-def iter_chunks(stream: BinaryIO, tag: str, records_per_chunk: int = 2000,
-                read_size: int = 1 << 22) -> Iterator[bytes]:
+def iter_chunks(
+    stream: BinaryIO, tag: str, records_per_chunk: int = 2000, read_size: int = 1 << 22
+) -> Iterator[bytes]:
     """Yield byte chunks each holding up to `records_per_chunk` complete records,
     split on the '</tag>\\n' boundary. Leading root tags are dropped by the parser."""
     end = f"</{tag}>\n".encode()
@@ -339,9 +361,10 @@ def parse_chunk(kind: str, chunk: bytes) -> tuple[int, Rows]:
     if m is None:
         return 0, {}
     last = chunk.rfind(f"</{tag}>".encode())
-    chunk = chunk[m.start():last + len(tag) + 3]
-    root = etree.fromstring(b"<root>" + chunk + b"</root>",
-                            parser=etree.XMLParser(huge_tree=True, recover=False))
+    chunk = chunk[m.start() : last + len(tag) + 3]
+    root = etree.fromstring(
+        b"<root>" + chunk + b"</root>", parser=etree.XMLParser(huge_tree=True, recover=False)
+    )
     merged: Rows = defaultdict(list)
     n = 0
     for el in root.iterchildren(tag):

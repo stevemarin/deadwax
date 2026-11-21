@@ -1,8 +1,17 @@
 // Typed client for the FastAPI backend (src/vinyl/api/app.py).
 
 export type Role =
-  | "front" | "back" | "label_a" | "label_b" | "label_c" | "label_d"
-  | "label_e" | "label_f" | "gatefold" | "runout" | "other";
+  | "front"
+  | "back"
+  | "label_a"
+  | "label_b"
+  | "label_c"
+  | "label_d"
+  | "label_e"
+  | "label_f"
+  | "gatefold"
+  | "runout"
+  | "other";
 
 export type ItemStatus = "draft" | "confirmed" | "unmatched";
 
@@ -24,9 +33,15 @@ export interface Item {
   artist: string | null;
   title: string | null;
   year: number | null;
+  /** Discogs release date as entered: "1969-09-26", "1969-09-00" or "1969". */
+  released: string | null;
   label: string | null;
   catno: string | null;
   notes: string | null;
+  /** Your rating, 1-5. */
+  rating: number | null;
+  /** What you paid, in CURRENCY. */
+  price: number | null;
   created_at: number;
   updated_at: number;
   photos: Photo[];
@@ -46,7 +61,12 @@ export interface Extraction {
   labels: { name: string; catno: string | null }[];
   catalog_numbers: string[];
   barcode_digits: string | null;
-  matrix: { side: string | null; text: string; photo: number; confidence: "high" | "medium" | "low" }[];
+  matrix: {
+    side: string | null;
+    text: string;
+    photo: number;
+    confidence: "high" | "medium" | "low";
+  }[];
   tracks: { position: string | null; title: string }[];
   year: number | null;
   country: string | null;
@@ -81,8 +101,11 @@ export interface IdentifyResult {
   barcodes: { text: string; format: string; photo_id: string }[];
   extraction: Extraction | null;
   candidates: Candidate[];
-  assessment: { verdict: "none" | "confident" | "weak" | "pressing" | "ambiguous";
-                release_id?: number; release_ids?: number[] };
+  assessment: {
+    verdict: "none" | "confident" | "weak" | "pressing" | "ambiguous";
+    release_id?: number;
+    release_ids?: number[];
+  };
   warnings: string[];
   compare?: CompareState;
   stages: { extract?: { model: string; input_tokens: number; output_tokens: number } };
@@ -114,15 +137,45 @@ export interface Release {
   format_summary: string | null;
   notes: string | null;
   labels: { label_id: number; name: string; catno: string | null }[];
-  tracks: { position: string | null; title: string; duration: string | null; parent_idx: number | null }[];
+  tracks: {
+    position: string | null;
+    title: string;
+    duration: string | null;
+    parent_idx: number | null;
+  }[];
   identifiers: { type: string; description: string | null; value: string }[];
   companies: { name: string; role: string }[];
   genres: string[];
   styles: string[];
 }
 
+/** Collection search fields, in the order the UI offers them. */
+export type SearchField = "artist" | "album" | "song" | "label" | "catno" | "notes";
+export const SEARCH_FIELDS: { key: SearchField; label: string }[] = [
+  { key: "artist", label: "Artist" },
+  { key: "album", label: "Album" },
+  { key: "song", label: "Song" },
+  { key: "label", label: "Label" },
+  { key: "catno", label: "Cat. no." },
+  { key: "notes", label: "Notes" },
+];
+
+export interface CollectionSearch {
+  items: ItemSummary[];
+  /** How many items match in each field. */
+  fields: Record<SearchField, number>;
+}
+
+/** Currency prices are entered and shown in. */
+export const CURRENCY = "USD";
+const priceFormat = new Intl.NumberFormat(undefined, { style: "currency", currency: CURRENCY });
+export const formatPrice = (n: number) => priceFormat.format(n);
+
 export class ApiError extends Error {
-  constructor(public status: number, message: string) {
+  constructor(
+    public status: number,
+    message: string,
+  ) {
     super(message);
   }
 }
@@ -130,16 +183,19 @@ export class ApiError extends Error {
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
     ...init,
-    headers: init?.body && !(init.body instanceof FormData)
-      ? { "Content-Type": "application/json", ...init?.headers }
-      : init?.headers,
+    headers:
+      init?.body && !(init.body instanceof FormData)
+        ? { "Content-Type": "application/json", ...init?.headers }
+        : init?.headers,
   });
   if (!res.ok) {
     let msg = res.statusText;
     try {
       const body = await res.json();
       msg = typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail);
-    } catch { /* not JSON */ }
+    } catch {
+      /* not JSON */
+    }
     throw new ApiError(res.status, msg);
   }
   return res.status === 204 ? (undefined as T) : res.json();
@@ -149,10 +205,17 @@ export const api = {
   health: () => req<{ ok: boolean; discogs_db: boolean }>("/api/health"),
   listItems: (status?: ItemStatus) =>
     req<ItemSummary[]>(`/api/items${status ? `?status=${status}` : ""}`),
+  searchItems: (q: string, field: SearchField | null, signal?: AbortSignal) =>
+    req<CollectionSearch>(
+      `/api/items/search?q=${encodeURIComponent(q)}${field ? `&field=${field}` : ""}`,
+      { signal },
+    ),
   createItem: () => req<Item>("/api/items", { method: "POST" }),
   getItem: (id: string) => req<Item>(`/api/items/${id}`),
-  updateItem: (id: string, patch: Partial<Pick<Item, "status" | "release_id" | "notes">>) =>
-    req<Item>(`/api/items/${id}`, { method: "PATCH", body: JSON.stringify(patch) }),
+  updateItem: (
+    id: string,
+    patch: Partial<Pick<Item, "status" | "release_id" | "notes" | "rating" | "price">>,
+  ) => req<Item>(`/api/items/${id}`, { method: "PATCH", body: JSON.stringify(patch) }),
   deleteItem: (id: string) => req<void>(`/api/items/${id}`, { method: "DELETE" }),
   deletePhoto: (id: string) => req<void>(`/api/photos/${id}`, { method: "DELETE" }),
   answer: (id: string, option: number | null) =>
@@ -171,7 +234,11 @@ export const api = {
         if (xhr.status >= 200 && xhr.status < 300) resolve(JSON.parse(xhr.responseText));
         else {
           let msg = xhr.statusText;
-          try { msg = JSON.parse(xhr.responseText).detail ?? msg; } catch { /* */ }
+          try {
+            msg = JSON.parse(xhr.responseText).detail ?? msg;
+          } catch {
+            /* */
+          }
           reject(new ApiError(xhr.status, msg));
         }
       };
