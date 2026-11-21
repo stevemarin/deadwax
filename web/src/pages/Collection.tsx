@@ -3,18 +3,20 @@ import { Link, useSearchParams } from "react-router-dom";
 import {
   api,
   SEARCH_FIELDS,
+  toCheck,
   type CollectionSearch,
   type ItemStatus,
   type ItemSummary,
   type SearchField,
 } from "../api";
 
-type Filter = "all" | ItemStatus;
+type Filter = "all" | ItemStatus | "check";
 const FILTERS: { key: Filter; label: string }[] = [
   { key: "all", label: "All" },
   { key: "draft", label: "To identify" },
   { key: "confirmed", label: "Identified" },
   { key: "unmatched", label: "Unmatched" },
+  { key: "check", label: "To check" }, // imported from Discogs, not yet photographed
 ];
 
 type SortKey = "recent" | "released" | "artist" | "album" | "rating";
@@ -167,12 +169,10 @@ export default function Collection() {
 
   const searching = query !== "";
   const base = searching ? (found?.items ?? null) : items;
-  const counts = (s: Filter) => base?.filter((i) => s === "all" || i.status === s).length ?? 0;
-  const shown = sorted(
-    base?.filter((i) => filter === "all" || i.status === filter) ?? [],
-    sort.key,
-    sort.desc,
-  );
+  const inFilter = (i: ItemSummary, f: Filter) =>
+    f === "all" || (f === "check" ? toCheck(i) : i.status === f);
+  const counts = (s: Filter) => base?.filter((i) => inFilter(i, s)).length ?? 0;
+  const shown = sorted(base?.filter((i) => inFilter(i, filter)) ?? [], sort.key, sort.desc);
   const fieldChips = found
     ? SEARCH_FIELDS.filter((f) => found.fields[f.key] > 0 || f.key === field)
     : [];
@@ -182,6 +182,9 @@ export default function Collection() {
       <header className="topbar">
         <h1>Crate</h1>
         {items && <span className="muted small">{items.length} records</span>}
+        <Link to="/settings" className="icon-link" aria-label="Settings and collection report">
+          ⚙︎
+        </Link>
       </header>
 
       {items && items.length > 0 && (
@@ -300,7 +303,7 @@ export default function Collection() {
                   💿
                 </div>
               )}
-              {item.status === "draft" && <span className="badge">Identify</span>}
+              <StatusBadge item={item} />
             </div>
             <div className="t">{item.title ?? "Unidentified record"}</div>
             <div className="a">
@@ -320,9 +323,20 @@ export default function Collection() {
 
       <div className="bottom-bar">
         <Link to="/add" className="btn primary block">
-          ＋ Add a record
+          ＋ Add records
         </Link>
       </div>
     </div>
   );
+}
+
+function StatusBadge({ item }: { item: ItemSummary }) {
+  if (toCheck(item)) return <span className="badge muted-badge">Check pressing</span>;
+  if (item.identify_state === "queued" || item.identify_state === "running")
+    return <span className="badge muted-badge">Identifying…</span>;
+  if (item.status !== "draft") return null;
+  if (item.identify_summary?.verdict === "confident")
+    return <span className="badge ok-badge">Match found</span>;
+  if (item.identify_summary?.question) return <span className="badge">1 question</span>;
+  return <span className="badge">Identify</span>;
 }

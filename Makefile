@@ -32,14 +32,14 @@ DATE_ARG    := $(if $(DATE),--date $(DATE))
 KINDS_ARG   := $(if $(KINDS),--kinds $(KINDS))
 WORKERS_ARG := $(if $(WORKERS),--workers $(WORKERS))
 
-.PHONY: help install web-install test test-fast fmt check list \
-        download download-releases build build-no-fts sample update stats \
+.PHONY: help install web-install test test-pg test-fast fmt check list \
+        download download-releases build build-no-fts sample update thin stats \
         api web dev web-build serve \
         start stop stop-all status logs \
-        clean clean-partial clean-db clean-dumps distclean
+        clean clean-partial clean-db clean-dumps distclean pg-up pg-down pg-psql pg-migrate
 
 help: ## Show this help
-	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | \
+	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | \
 	  awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}'
 
 # --- setup & tests -----------------------------------------------------------
@@ -54,6 +54,10 @@ web-install: ## Install web dependencies only
 test: ## Run Python tests + web typecheck
 	$(UV) run pytest -q
 	cd web && npx tsc -b
+
+PG_TEST_URL ?= postgresql://crate:crate-dev-only@127.0.0.1:55432/crate
+test-pg: ## Run the Python tests on Postgres (make pg-up first)
+	VINYL_TEST_DATABASE_URL=$(PG_TEST_URL) $(UV) run pytest -q
 
 fmt: ## Format Python (ruff) and web (prettier)
 	$(UV) run ruff format .
@@ -90,6 +94,9 @@ sample: ## Quick partial build: first LIMIT records/file -> data/db/sample.sqlit
 
 update: ## Download + build latest month (the monthly refresh)
 	$(CLI) update $(DATE_ARG) $(WORKERS_ARG)
+
+thin: ## Serving copy of current.sqlite (vinyl, app tables only) -> data/db/serving.sqlite
+	$(CLI) thin
 
 stats: ## Show counts for data/db/current.sqlite
 	$(CLI) stats
@@ -168,3 +175,19 @@ clean-dumps: ## Delete downloaded dumps (data/dumps, ~12 GB/month) — asks firs
 
 distclean: clean ## clean + remove the virtualenv and node_modules
 	rm -rf .venv web/node_modules
+
+# --- Postgres (Phase 1; needs Docker Desktop running) -------------------------
+
+pg-up: ## Start the dev Postgres container (docker-compose.yml)
+	docker compose up -d postgres
+
+pg-down: ## Stop the dev Postgres container (data is kept in a volume)
+	docker compose stop postgres
+
+pg-psql: ## Open psql on the dev Postgres
+	docker compose exec postgres psql -U crate crate
+
+PG_URL ?= postgresql://crate:crate-dev-only@127.0.0.1:55432/crate
+pg-migrate: ## Copy data/collection.sqlite into Postgres (PG_URL); refuses if it has records
+	$(UV) run python -m vinyl.api.migrate --to $(PG_URL)
+

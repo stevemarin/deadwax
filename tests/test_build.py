@@ -140,3 +140,39 @@ def test_fts_search(db):
         one(db, "SELECT rowid FROM release_fts WHERE release_fts MATCH 'garfunkel AND robinson'")[0]
         == 3
     )
+
+
+def test_thin_serving_copy(db, tmp_path):
+    """The serving copy keeps vinyl releases and only the tables the app reads, and
+    matching, search and release pages work the same on it."""
+    import sqlite3
+
+    from vinyl.api.discogs_db import DiscogsDB
+    from vinyl.discogs.thin import KEEP, thin
+    from vinyl.identify.match import Evidence, match
+
+    src = type(tmp_path)(db.execute("PRAGMA database_list").fetchone()[2])
+    out = tmp_path / "serving.sqlite"
+    counts = thin(src, out, log=lambda *_: None)
+    con = sqlite3.connect(out)
+    tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    assert {"releases", *KEEP} <= tables
+    assert not {"artists", "labels", "masters", "release_extraartists", "videos"} & tables
+    ids = {r[0] for r in con.execute("SELECT id FROM releases")}
+    assert 4 not in ids and ids == {1, 2, 3, 5, 6, 7, 8}  # release 4 is CD-only
+    assert counts["releases"] == 7
+    assert con.execute("SELECT count(*) FROM release_labels WHERE release_id=4").fetchone()[0] == 0
+    # indexes came along
+    idx = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='index'")}
+    assert {"ix_release_labels_catno", "ix_release_identifiers_key", "ix_releases_vinyl"} <= idx
+
+    # same answers as the full DB
+    ev = Evidence(catnos=["JC 31350"], runouts=["AL 31350-2C PIT"])
+    assert [c.release_id for c in match(con, ev)][:2] == [c.release_id for c in match(db, ev)][:2]
+    served = DiscogsDB(out)
+    assert served.release(5)["title"] == DiscogsDB(src).release(5)["title"]
+    assert [r["id"] for r in served.search("stockholm")] == [
+        r["id"] for r in DiscogsDB(src).search("stockholm")
+    ]
+    meta = dict(con.execute("SELECT key, value FROM meta"))
+    assert meta["serving_copy_of"] == src.name

@@ -1,0 +1,104 @@
+"""A serving copy of the Discogs DB: just what the app reads.
+
+The full build keeps everything in the dump (the data has uses beyond matching), and
+that's ~50 GB. The app only reads vinyl releases and a handful of their tables, so the
+copy deployed with it keeps:
+
+- releases where is_vinyl = 1 (all columns, notes included);
+- their labels/catalog numbers, identifiers (barcodes, runouts), tracks, formats,
+  companies, genres and styles;
+- the full-text index, rebuilt over those releases.
+
+Left out: credits (release_extraartists, release_track_artists), release_artists,
+series, videos, and the artist / label / master tables. When a feature needs one of
+them, add it to KEEP (and its indexes come along) — the full DB still has it.
+
+    vinyl-data thin                     # current.sqlite -> serving_YYYYMMDD.sqlite
+    make thin
+"""
+
+from __future__ import annotations
+
+import os
+import sqlite3
+import time
+from pathlib import Path
+
+from . import schema
+
+# Child tables (keyed by release_id) the app reads: discogs_db.py, identify/match.py,
+# identify/pressings.py, identify/service.py.
+KEEP = (
+    "release_labels",
+    "release_identifiers",
+    "release_tracks",
+    "release_formats",
+    "release_companies",
+    "release_genres",
+    "release_styles",
+)
+
+
+def _indexes_for(tables: set[str]) -> list[str]:
+    """The full build's CREATE INDEX statements for these tables."""
+    out = []
+    for stmt in schema.INDEXES.split(";"):
+        stmt = stmt.strip()
+        if stmt.startswith("CREATE INDEX"):
+            table = stmt.split(" ON ", 1)[1].split("(", 1)[0].strip()
+            if table in tables:
+                out.append(stmt)
+    return out
+
+
+def thin(src: Path, out: Path, log=print) -> dict[str, int]:
+    """Write the serving copy of `src` to `out` (atomically). Returns rows per table."""
+    tmp = out.with_suffix(".tmp")
+    tmp.unlink(missing_ok=True)
+    con = sqlite3.connect(tmp, uri=True)  # so the source can be attached read-only
+    con.executescript(
+        "PRAGMA journal_mode=OFF; PRAGMA synchronous=OFF; PRAGMA temp_store=MEMORY;"
+        "PRAGMA cache_size=-1000000;"  # ~1 GB page cache for the build
+    )
+    con.execute("ATTACH DATABASE ? AS src", (f"file:{src}?mode=ro",))
+    ddl = dict(con.execute("SELECT name, sql FROM src.sqlite_master WHERE type='table'").fetchall())
+    counts: dict[str, int] = {}
+
+    started = time.time()
+    con.execute(ddl["meta"])
+    con.execute("INSERT INTO meta SELECT * FROM src.meta")
+    con.execute(ddl["releases"])
+    counts["releases"] = con.execute(
+        "INSERT INTO releases SELECT * FROM src.releases WHERE is_vinyl = 1"
+    ).rowcount
+    con.commit()
+    log(f"  releases          {counts['releases']:>12,}  ({time.time() - started:.0f}s)")
+    for table in KEEP:
+        t = time.time()
+        con.execute(ddl[table])
+        counts[table] = con.execute(
+            f"INSERT INTO {table} SELECT c.* FROM src.{table} c "
+            "JOIN releases r ON r.id = c.release_id"
+        ).rowcount
+        con.commit()
+        log(f"  {table:<17} {counts[table]:>12,}  ({time.time() - t:.0f}s)")
+
+    t = time.time()
+    for stmt in _indexes_for({"releases", *KEEP}):
+        con.execute(stmt)
+    con.commit()
+    log(f"  indexes                         ({time.time() - t:.0f}s)")
+    t = time.time()
+    con.executescript(schema.FTS)
+    log(f"  full-text index                 ({time.time() - t:.0f}s)")
+    con.execute(
+        "INSERT OR REPLACE INTO meta(key, value) VALUES ('serving_copy_of', ?), "
+        "('serving_tables', ?)",
+        (src.resolve().name, ",".join(("releases", *KEEP))),
+    )
+    con.commit()
+    con.execute("DETACH DATABASE src")
+    con.execute("PRAGMA optimize")
+    con.close()
+    os.replace(tmp, out)
+    return counts

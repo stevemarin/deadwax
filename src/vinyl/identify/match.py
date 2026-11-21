@@ -20,6 +20,9 @@ from difflib import SequenceMatcher
 
 from vinyl.discogs import normalize as N
 
+from . import pressings
+from . import runouts as R
+
 
 @dataclass
 class Evidence:
@@ -30,7 +33,8 @@ class Evidence:
     label_names: list[str] = field(default_factory=list)
     artist: str | None = None
     title: str | None = None
-    runouts: list[str] = field(default_factory=list)
+    # (side, text): side 'A'..'F' when known. Plain strings are accepted (side unknown).
+    runouts: list = field(default_factory=list)
     tracks: list[str] = field(default_factory=list)
     disc_count: int | None = None
     year: int | None = None
@@ -54,7 +58,7 @@ class Evidence:
             label_names=[lab["name"] for lab in d.get("labels") or [] if lab.get("name")],
             artist=d.get("artist"),
             title=d.get("title"),
-            runouts=[m["text"] for m in d.get("matrix") or [] if m.get("text")],
+            runouts=[(_side(m.get("side")), m["text"]) for m in d.get("matrix") or [] if m.get("text")],
             tracks=[t["title"] for t in d.get("tracks") or [] if t.get("title")],
             disc_count=d.get("disc_count"),
             year=d.get("year"),
@@ -74,6 +78,9 @@ class Evidence:
                 if x
             ],
         )
+
+    def __post_init__(self) -> None:
+        self.runouts = [(None, r) if isinstance(r, str) else (r[0], r[1]) for r in self.runouts]
 
     def is_empty(self) -> bool:
         return not (self.barcodes or self.catnos or self.artist or self.title or self.runouts)
@@ -99,21 +106,37 @@ def _sim(a: str | None, b: str | None) -> float:
     return SequenceMatcher(None, a, b).ratio()
 
 
-def _runout_sim(read: str, known: str) -> float:
-    """Similarity of a (possibly partial) runout reading to a Discogs runout string.
-    '?' in the reading is a wildcard-ish gap; compare compact alphanumeric forms."""
-    r = N.runout_key(read.replace("?", "")) or ""
-    k = N.runout_key(known) or ""
-    if not r or not k:
-        return 0.0
-    if r == k:
-        return 1.0
-    if len(r) >= 5 and (r in k or k in r):
-        return 0.9
-    return SequenceMatcher(None, r, k).ratio()
+def _side(value: str | None) -> str | None:
+    """A side as written ('A', 'Side B', '2') -> 'A'..'F'."""
+    v = (value or "").strip().upper()
+    if len(v) == 1 and v in R.SIDES:
+        return v
+    if v.isdigit() and 1 <= int(v) <= 6:
+        return R.SIDES[int(v) - 1]
+    return R.side_of(v)
 
 
 # -- retrieval ---------------------------------------------------------------
+
+
+def _runout_prefix(reading: str) -> str | None:
+    """The matrix-number part of a runout, as a key prefix: alphanumeric tokens until
+    there's a digit and enough characters to be selective ('AL 31350-1A △ STERLING'
+    -> 'AL31350', 'BRK-1-6982 LW3' -> 'BRK16982'). Too short -> None."""
+    out = ""
+    for tok in R.tokens(reading)[:4]:
+        if not tok.isalnum():
+            continue
+        out += tok
+        if len(out) >= 6 and any(c.isdigit() for c in out):
+            return out
+    return out if len(out) >= 5 and any(c.isdigit() for c in out) else None
+
+
+def _key(toks: list[str]) -> str | None:
+    """Concatenated tokens as a retrieval prefix, if selective enough (a digit, 5+ chars)."""
+    out = "".join(toks)
+    return out if len(out) >= 5 and any(c.isdigit() for c in out) else None
 
 
 def _retrieve(con: sqlite3.Connection, ev: Evidence, limit: int) -> set[int]:
@@ -144,6 +167,35 @@ def _retrieve(con: sqlite3.Connection, ev: Evidence, limit: int) -> set[int]:
                 "SELECT release_id FROM release_labels WHERE catno_key=? LIMIT 500", (ck,)
             )
         )
+    def by_prefix(prefix: str, n: int) -> set[int]:
+        return {
+            r[0]
+            for r in con.execute(
+                "SELECT release_id FROM release_identifiers WHERE type='Matrix / Runout' "
+                "AND value_key >= ? AND value_key < ? LIMIT ?",
+                (prefix, prefix + "~", n),
+            )
+        }
+
+    for _, text in ev.runouts:
+        # Typed (or read) runouts alone can find the record: Discogs runout keys start
+        # with the matrix number, so an index range on a prefix finds them. Longest
+        # prefix first (a short one like 'YEX750' matches every pressing of the album,
+        # past any limit); then the first part plus the long number wherever it was
+        # typed; then look-alike / transposed spellings of the prefix.
+        toks = [t for t in R.tokens(text) if t.isalnum()]
+        tries = [_key(toks[:k]) for k in range(min(len(toks), 4), 0, -1)]
+        tries += [toks[0] + t for t in toks[1:] if sum(c.isdigit() for c in t) >= 3]
+        found: set[int] = set()
+        for prefix in dict.fromkeys(p for p in tries if p):
+            found |= by_prefix(prefix, 300)
+            if len(found) >= 3:
+                break
+        base = _runout_prefix(text)
+        if len(found) < 3 and base:
+            for variant in R.prefix_variants(base):
+                found |= by_prefix(variant, 60)
+        ids.update(found)
     words = " ".join(filter(None, [ev.artist, ev.title]))
     terms = [w for w in N.fold(words).split() if len(w) > 1 and w.isalnum()]
     if terms:
@@ -222,6 +274,7 @@ def _load(con: sqlite3.Connection, rid: int) -> dict:
             "SELECT name, entity_type_name FROM release_companies WHERE release_id=?", (rid,)
         )
     ]
+    d["label_colour"] = pressings.label_colour(notes)
     d["detail_terms"] = _terms(
         " ".join([notes, *other_ids, *companies, *(f"{a or ''} {b or ''}" for a, b in formats)])
     )
@@ -267,46 +320,6 @@ def _terms(text: str) -> set[str]:
     return {w for w in words if (len(w) >= 4 or any(c.isdigit() for c in w)) and w not in _STOP}
 
 
-def _tokens(s: str) -> list[str]:
-    return [t for t in N.runout_tokens(s) if t != "?"]
-
-
-def _tok_eq(a: str, b: str) -> bool:
-    """Tokens agree if equal, or one is a prefix of the other (partial reads:
-    'PIT' ~ 'PITMAN', '3135' ~ '31350')."""
-    return a == b or (min(len(a), len(b)) >= 2 and (a.startswith(b) or b.startswith(a)))
-
-
-def _common_runout_tokens(cands: list[dict]) -> set[str]:
-    """Tokens present in every candidate's runouts — usually the catalog-number
-    part of the matrix, which says nothing about *which* pressing it is."""
-    sets = [{t for _, v in d["runouts"] for t in _tokens(v)} for d in cands if d["runouts"]]
-    if len(sets) < 2:
-        return set()
-    return set.intersection(*sets)
-
-
-def _runout_points(readings: list[str], d: dict, common: set[str]) -> tuple[float, int, str]:
-    """Score runout readings against a candidate, mostly on the tokens that differ
-    between candidates (lacquer suffix, mastering/plant stamps, symbols).
-    Returns (points up to 30, readings that matched, a differing token for display)."""
-    cand_tokens = {t for _, v in d["runouts"] for t in _tokens(v)}
-    total, matched, differs = 0.0, 0, ""
-    for r in readings:
-        sim = max(_runout_sim(r, v) for _, v in d["runouts"])
-        distinct = [t for t in _tokens(r) if not any(_tok_eq(t, c) for c in common)]
-        if distinct:
-            hits = [t for t in distinct if any(_tok_eq(t, c) for c in cand_tokens)]
-            frac = len(hits) / len(distinct)
-            if frac == 0 and not differs:
-                differs = distinct[0]
-        else:
-            frac = sim  # nothing distinctive was read; fall back to overall similarity
-        total += 8 * sim + 22 * frac
-        matched += frac >= 0.75
-    return total / len(readings), matched, differs
-
-
 def _score(
     ev: Evidence,
     d: dict,
@@ -335,7 +348,7 @@ def _score(
             why.append(f"label {cat_hit[0][0]}")
 
     if ev.runouts and d["runouts"]:
-        pts, matched, differs = _runout_points(ev.runouts, d, common_tokens)
+        pts, matched, differs = R.candidate_points(ev.runouts, d["runouts"], common_tokens)
         score += pts
         if matched:
             why.append(f"runout matches ({matched}/{len(ev.runouts)} read)")
@@ -406,7 +419,7 @@ def match(
     base = {d["id"]: _score(basic, d)[0] for d in loaded}
     best = max(base.values(), default=0)
     group = [d for d in loaded if base[d["id"]] >= best - TOP_GROUP_MARGIN]
-    common = _common_runout_tokens(group)
+    common = R.common_tokens([d["runouts"] for d in group])
     detail_sets = [d["detail_terms"] for d in group if d["detail_terms"]]
     common_details = set.intersection(*detail_sets) if len(detail_sets) >= 2 else set()
 
@@ -430,6 +443,7 @@ def match(
                     "label": first[0],
                     "catno": first[1],
                     "master_id": d["master_id"],
+                    "label_colour": d["label_colour"],
                     "runouts": [{"side": desc, "value": v} for desc, v in d["runouts"]],
                 },
             )
@@ -455,3 +469,53 @@ def assess(cands: list[Candidate]) -> dict:
         "verdict": "pressing" if same_master else "ambiguous",
         "release_ids": [c.release_id for c in close],
     }
+
+
+# What each kind of evidence is called when explaining how the field was narrowed.
+_FACTORS = (
+    ("barcodes", "barcode"),
+    ("catnos", "catalog number"),
+    ("label_names", "label"),
+    ("runouts", "runout"),
+    ("mono_stereo", "mono/stereo"),
+    ("descriptors", "label design & printed details"),
+    ("tracks", "tracks"),
+    ("disc_count", "number of discs"),
+)
+
+
+def funnel(con: sqlite3.Connection, ev: Evidence, cands: list[Candidate], assessment: dict) -> dict:
+    """How many pressings this could have been, and what narrowed it down:
+    'best 3 of 34 pressings of this album; 12 share catalog number PCS 7088'.
+
+    Counts vinyl releases only. `album` is the top candidate's master (all its
+    pressings); `catno` how many of those carry a catalog number that was read;
+    `contenders` how many are still close after everything was compared."""
+    if not cands:
+        return {}
+    top = cands[0].summary
+    out: dict = {
+        "shown": len(cands),
+        "contenders": len(assessment.get("release_ids") or [top["id"]]),
+        "factors": [name for attr, name in _FACTORS if getattr(ev, attr)],
+    }
+    master = top.get("master_id")
+    if master:
+        out["album"] = con.execute(
+            "SELECT count(*) FROM releases WHERE master_id=? AND is_vinyl=1", (master,)
+        ).fetchone()[0]
+    keys = sorted({N.catno_key(c) for c in ev.catnos} - {None})
+    if keys:
+        marks = ",".join("?" * len(keys))
+        sql = (
+            "SELECT count(DISTINCT l.release_id) FROM release_labels l "
+            f"JOIN releases r ON r.id = l.release_id WHERE l.catno_key IN ({marks}) AND r.is_vinyl=1"
+        )
+        args: list = list(keys)
+        if master:
+            sql += " AND r.master_id=?"
+            args.append(master)
+        out["catno"] = con.execute(sql, args).fetchone()[0]
+        printed = next((c for c in ev.catnos if N.catno_key(c) in keys), keys[0])
+        out["catno_text"] = printed
+    return out

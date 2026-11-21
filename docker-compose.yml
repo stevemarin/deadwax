@@ -1,0 +1,15 @@
+# Postgres for the collection (Phase 1, step 2: docs/ROADMAP.md). Not used yet.
+#   make pg-up / make pg-down / make pg-psql
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: crate
+      POSTGRES_PASSWORD: crate-dev-only
+      POSTGRES_DB: crate
+    ports:
+      - "127.0.0.1:55432:5432" # this machine only (5432 is often taken by another Postgres)
+    volumes:
+      - crate-pg:/var/lib/postgresql/data
+volumes:
+  crate-pg:

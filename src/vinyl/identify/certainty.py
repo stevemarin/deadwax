@@ -11,7 +11,7 @@ from __future__ import annotations
 LEVELS = ("high", "medium", "low")
 
 # Matcher verdict -> certainty when the collector picks that verdict's candidate
-# themselves (no comparison decided it).
+# themselves (no questions decided it).
 _PICKED_FROM_VERDICT = {
     "confident": "medium",  # picked a candidate other than the clear winner
     "pressing": "medium",  # right album; pressing unconfirmed
@@ -27,18 +27,14 @@ def match_certainty(identify: dict | None, release_id: int) -> tuple[str | None,
     identify = identify or {}
     candidates = {c["id"]: c for c in identify.get("candidates", [])}
     assessment = identify.get("assessment") or {}
-    compare = identify.get("compare") or {}
+    narrow = identify.get("narrow") or {}
 
-    if compare.get("choice") == release_id:
-        level = compare.get("confidence") if compare.get("confidence") in LEVELS else "medium"
-        answers = len(compare.get("answers") or [])
-        how = (
-            f"after you answered {answers} question{'s' * (answers != 1)}"
-            if answers
-            else "by comparing your photos with the close candidates"
-        )
-        reason = (compare.get("reasoning") or "").strip()
-        return level, f"Chosen {how}." + (f" {reason}" if reason else "")
+    if narrow.get("choice") == release_id and narrow.get("answers"):
+        answers = narrow["answers"]
+        told = sum(a.get("answer") != "can't tell" for a in answers)
+        level = "high" if told >= 2 else "medium"
+        said = "; ".join(f"{a['question']} {a['answer']}" for a in answers[:4])
+        return level, f"Chosen after you answered {len(answers)} question{'s' * (len(answers) != 1)} ({said})."
 
     if release_id in candidates:
         verdict = assessment.get("verdict")

@@ -96,6 +96,45 @@ class DiscogsDB:
         out = [by_id[i] for i in ids if i in by_id]
         return [r for r in out if r["is_vinyl"]] if vinyl_only else out
 
+    def album_runouts(
+        self, master_id: int | None, catno_keys: list[str], release_ids: list[int]
+    ) -> list[tuple[int, str | None, str]]:
+        """Runout strings (release_id, description, value) of an album's vinyl
+        pressings — the master's, narrowed to `catno_keys` when that still leaves a
+        few — plus `release_ids`. What typed runouts are suggested from."""
+        with self.connect() as con:
+            ids = set(release_ids)
+            album: set[int] = set()
+            if master_id:
+                album = {
+                    r[0]
+                    for r in con.execute(
+                        "SELECT id FROM releases WHERE master_id=? AND is_vinyl=1", (master_id,)
+                    )
+                }
+            if catno_keys:
+                marks = ",".join("?" * len(catno_keys))
+                same = {
+                    r[0]
+                    for r in con.execute(
+                        f"SELECT DISTINCT release_id FROM release_labels WHERE catno_key IN ({marks}) LIMIT 2000",
+                        catno_keys,
+                    )
+                }
+                album = (album & same if len(album & same) >= 3 else album) if album else same
+            ids |= album
+            out: list[tuple[int, str | None, str]] = []
+            batch = sorted(ids)
+            for i in range(0, len(batch), 500):
+                chunk = batch[i : i + 500]
+                marks = ",".join("?" * len(chunk))
+                out += con.execute(
+                    "SELECT release_id, description, value FROM release_identifiers "
+                    f"WHERE type='Matrix / Runout' AND value IS NOT NULL AND release_id IN ({marks})",
+                    chunk,
+                ).fetchall()
+            return out
+
     def release(self, release_id: int) -> dict | None:
         with self.connect() as con:
             r = con.execute("SELECT * FROM releases WHERE id=?", (release_id,)).fetchone()

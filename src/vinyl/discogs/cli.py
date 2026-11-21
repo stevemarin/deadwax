@@ -66,6 +66,25 @@ def cmd_update(args) -> None:
     cmd_build(args)
 
 
+def cmd_thin(args) -> None:
+    """Serving copy for deployment (see thin.py); data/db/serving.sqlite points at it."""
+    from .thin import thin
+
+    src = args.src.resolve()
+    out = args.out or DBS / src.name.replace("discogs_", "serving_")
+    if out.resolve() == src:
+        sys.exit("refusing to overwrite the source DB")
+    print(f"Thinning {src.name} -> {out.name}")
+    thin(src, out)
+    mb = out.stat().st_size / 1e6
+    print(f"Built {out} ({mb:,.0f} MB; source {src.stat().st_size / 1e6:,.0f} MB)")
+    if args.out is None:
+        link = DBS / "serving.sqlite"
+        link.unlink(missing_ok=True)
+        link.symlink_to(out.name)
+        print(f"{link} -> {out.name}")
+
+
 def cmd_stats(args) -> None:
     con = sqlite3.connect(f"file:{args.db}?mode=ro", uri=True)
     for k, v in con.execute("SELECT key, value FROM meta ORDER BY key"):
@@ -95,6 +114,11 @@ def main(argv: list[str] | None = None) -> None:
             s.add_argument("--limit", type=int, help="stop each file after ~N records (testing)")
             s.add_argument("--no-fts", action="store_true")
         s.set_defaults(fn=fn)
+
+    s = sub.add_parser("thin", help="serving copy: vinyl releases, only the tables the app reads")
+    s.add_argument("--src", type=Path, default=CURRENT)
+    s.add_argument("--out", type=Path)
+    s.set_defaults(fn=cmd_thin)
 
     s = sub.add_parser("stats")
     s.add_argument("db", nargs="?", type=Path, default=CURRENT)

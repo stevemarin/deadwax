@@ -8,6 +8,8 @@ Env:
     ANTHROPIC_API_KEY       required to enable extraction
     VINYL_EXTRACT_MODEL     default claude-haiku-5-5 (cheapest; try claude-opus-5-5 if it struggles)
     VINYL_EXTRACT_EFFORT    default medium
+    VINYL_RUNOUT_ENHANCE    1 = also send a contrast-enhanced copy of each runout photo
+                            (experiment: compare match results and cost with it off/on)
 """
 
 from __future__ import annotations
@@ -18,8 +20,11 @@ import json
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
-from PIL import Image
+from PIL import Image, ImageFilter, ImageOps
+
+from .costs import usage_dict
 
 DEFAULT_MODEL = "claude-haiku-5-5"
 MAX_SIDE = 1568  # roughly what the model sees anyway; keeps requests small
@@ -28,7 +33,7 @@ RUNOUT_SIDE = 2400  # runouts are tiny text; send these larger
 _STR = {"type": ["string", "null"]}
 _CONF = {"type": "string", "enum": ["high", "medium", "low"]}
 
-EXTRACTION_SCHEMA = {
+EXTRACTION_SCHEMA: dict[str, Any] = {
     "type": "object",
     "additionalProperties": False,
     "required": [
@@ -49,6 +54,8 @@ EXTRACTION_SCHEMA = {
         "rights_society",
         "other_text",
         "notes",
+        "cover_guess",
+        "crops",
     ],
     "properties": {
         "artist": _STR,
@@ -97,6 +104,30 @@ EXTRACTION_SCHEMA = {
         "rights_society": _STR,
         "other_text": {"type": "array", "items": {"type": "string"}},
         "notes": {"type": "string"},
+        "cover_guess": {
+            "anyOf": [
+                {"type": "null"},
+                {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "required": ["artist", "title"],
+                    "properties": {"artist": _STR, "title": _STR},
+                },
+            ]
+        },
+        "crops": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["photo", "kind", "x0", "y0", "x1", "y1"],
+                "properties": {
+                    "photo": {"type": "integer"},
+                    "kind": {"type": "string", "enum": ["cover", "label"]},
+                    **{k: {"type": "number"} for k in ("x0", "y0", "x1", "y1")},
+                },
+            },
+        },
     },
 }
 
@@ -130,6 +161,14 @@ pressings), e.g. "47 West 63rd St. New York 23".
 price codes, hype stickers).
 - notes: anything ambiguous, e.g. labels that seem to come from a different pressing \
 than the cover.
+- cover_guess: only when the photos show no printed artist or title (a cover with \
+no text) but you recognise the artwork: your guess as {artist, title}. It's shown to \
+the collector as a guess to confirm and is never used as a reading. Otherwise null.
+- crops: for each cover photo, the box around the sleeve; for each label photo, the \
+box around the round paper label (the whole label, edge to edge). Fractions of the \
+photo's width and height, x0,y0 top-left to x1,y1 bottom-right, slightly generous \
+rather than tight. Skip runout photos and photos where the subject already fills the \
+frame.
 Use null / empty lists for what you can't see."""
 
 
@@ -158,41 +197,65 @@ def available() -> bool:
 
 
 def _encode(path: Path, max_side: int) -> str:
-    with Image.open(path) as img:
-        img = img.convert("RGB")
+    with Image.open(path) as src:
+        img = src.convert("RGB")
         img.thumbnail((max_side, max_side), Image.Resampling.LANCZOS)
         buf = io.BytesIO()
         img.save(buf, "JPEG", quality=88)
     return base64.standard_b64encode(buf.getvalue()).decode()
 
 
+def _encode_enhanced(path: Path, max_side: int) -> str:
+    """Grayscale, contrast-stretched and sharpened: etched dead-wax text is a faint
+    brightness ripple on black vinyl; this makes it stand out."""
+    with Image.open(path) as img:
+        g = ImageOps.grayscale(img)
+        g.thumbnail((max_side, max_side), Image.Resampling.LANCZOS)
+        g = ImageOps.autocontrast(g, cutoff=1)
+        g = g.filter(ImageFilter.UnsharpMask(radius=4, percent=220, threshold=2))
+        buf = io.BytesIO()
+        g.save(buf, "JPEG", quality=88)
+    return base64.standard_b64encode(buf.getvalue()).decode()
+
+
+def enhance_runouts() -> bool:
+    return os.environ.get("VINYL_RUNOUT_ENHANCE", "") not in ("", "0", "false")
+
+
+def _image(data: str) -> dict:
+    return {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": data}}
+
+
 def build_content(photos: list[tuple[str, Path]], role_labels: dict[str, str]) -> list[dict]:
-    """photos: (role, path) in order. Each image is preceded by its number and role."""
+    """photos: (role, path) in order. Each image is preceded by its number and role.
+    An enhanced runout copy (VINYL_RUNOUT_ENHANCE) shares its original's number, so
+    `photo` references in the output still point at the user's photos."""
     content: list[dict] = []
     for n, (role, path) in enumerate(photos, start=1):
         content.append({"type": "text", "text": f"Photo {n}: {role_labels.get(role, role)}"})
-        content.append(
-            {
-                "type": "image",
-                "source": {
-                    "type": "base64",
-                    "media_type": "image/jpeg",
-                    "data": _encode(path, RUNOUT_SIDE if role == "runout" else MAX_SIDE),
-                },
-            }
-        )
+        runout = role.startswith("runout")
+        content.append(_image(_encode(path, RUNOUT_SIDE if runout else MAX_SIDE)))
+        if runout and enhance_runouts():
+            content.append(
+                {"type": "text", "text": f"Photo {n}, contrast-enhanced copy (same photo)"}
+            )
+            content.append(_image(_encode_enhanced(path, RUNOUT_SIDE)))
     content.append({"type": "text", "text": "Extract the identifying details from these photos."})
     return content
 
 
+def _client(client):
+    if client is not None:
+        return client
+    if not available():
+        raise ExtractionUnavailable("set ANTHROPIC_API_KEY to enable photo extraction")
+    import anthropic
+
+    return anthropic.Anthropic()
+
+
 def extract(photos: list[tuple[str, Path]], role_labels: dict[str, str], client=None) -> Extraction:
-    if client is None:
-        if not available():
-            raise ExtractionUnavailable("set ANTHROPIC_API_KEY to enable photo extraction")
-        import anthropic
-
-        client = anthropic.Anthropic()
-
+    client = _client(client)
     model = os.environ.get("VINYL_EXTRACT_MODEL", DEFAULT_MODEL)
     response = client.beta.messages.create(
         model=model,
@@ -210,9 +273,80 @@ def extract(photos: list[tuple[str, Path]], role_labels: dict[str, str], client=
     if response.stop_reason == "max_tokens":
         raise RuntimeError("extraction was cut off (max_tokens)")
     text = next(b.text for b in response.content if b.type == "text")
-    usage = response.usage
-    return Extraction(
-        data=json.loads(text),
-        model=response.model,
-        usage={"input_tokens": usage.input_tokens, "output_tokens": usage.output_tokens},
-    )
+    return Extraction(data=json.loads(text), model=response.model, usage=usage_dict(response.usage))
+
+
+# -- several records in one request ---------------------------------------------------
+
+BATCH_RECORDS = 10  # records per request; a batch of covers is usually 1-6
+
+BATCH_SCHEMA = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["records"],
+    "properties": {
+        "records": {
+            "type": "array",
+            "items": {
+                **EXTRACTION_SCHEMA,
+                "required": ["record", *EXTRACTION_SCHEMA["required"]],
+                "properties": {"record": {"type": "integer"}, **EXTRACTION_SCHEMA["properties"]},
+            },
+        }
+    },
+}
+
+BATCH_NOTE = """
+
+These photos show several different records, photographed together and cut out one \
+by one. Each photo is captioned "Record k, photo n: role". Read each record only \
+from its own photos (never mix details between records) and return one entry per \
+record in `records`, in order, with `record` = k. In `matrix` and `crops`, `photo` is \
+the photo number n within that record."""
+
+
+def extract_many(
+    records: list[list[tuple[str, Path]]], role_labels: dict[str, str], client=None
+) -> tuple[list[dict | None], list[Extraction]]:
+    """Read several records' photos (typically each one's front and back cut-outs) in
+    as few requests as possible: one per BATCH_RECORDS records. Returns each record's
+    reading (None if the model skipped it) and the requests made, for cost logging."""
+    client = _client(client)
+    model = os.environ.get("VINYL_EXTRACT_MODEL", DEFAULT_MODEL)
+    out: list[dict | None] = []
+    calls: list[Extraction] = []
+    for start in range(0, len(records), BATCH_RECORDS):
+        chunk = records[start : start + BATCH_RECORDS]
+        content: list[dict] = []
+        for k, photos in enumerate(chunk, start=1):
+            for n, (role, path) in enumerate(photos, start=1):
+                label = role_labels.get(role, role)
+                content.append({"type": "text", "text": f"Record {k}, photo {n}: {label}"})
+                content.append(_image(_encode(path, MAX_SIDE)))
+        content.append(
+            {"type": "text", "text": f"Extract the identifying details of each of these {len(chunk)} records."}
+        )
+        response = client.beta.messages.create(
+            model=model,
+            max_tokens=min(64000, 4000 + 3000 * len(chunk)),
+            system=SYSTEM + BATCH_NOTE,
+            messages=[{"role": "user", "content": content}],
+            output_config={
+                "format": {"type": "json_schema", "schema": BATCH_SCHEMA},
+                "effort": os.environ.get("VINYL_EXTRACT_EFFORT", "medium"),
+            },
+            **fallback_params(model),
+        )
+        if response.stop_reason == "refusal":
+            raise RuntimeError("the model declined to read these photos")
+        if response.stop_reason == "max_tokens":
+            raise RuntimeError("reading the covers was cut off (max_tokens)")
+        text = next(b.text for b in response.content if b.type == "text")
+        calls.append(Extraction(data={}, model=response.model, usage=usage_dict(response.usage)))
+        by_record = {}
+        for r in json.loads(text).get("records") or []:
+            k = r.pop("record", None)
+            if isinstance(k, int) and 1 <= k <= len(chunk) and k not in by_record:
+                by_record[k] = r
+        out += [by_record.get(k) for k in range(1, len(chunk) + 1)]
+    return out, calls

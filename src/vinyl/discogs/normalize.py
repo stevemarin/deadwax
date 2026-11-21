@@ -69,6 +69,19 @@ def runout_tokens(value: str) -> list[str]:
     return re.findall(r"[0-9A-Z]+|[^\s0-9A-Z\-/.,_]", folded)
 
 
+# Characters that etched / stamped runouts (and people reading them) confuse. Only for
+# fuzzy comparison: stored keys stay exact.
+_CONFUSABLE = str.maketrans(
+    {"O": "0", "Q": "0", "I": "1", "L": "1", "S": "5", "B": "8", "Z": "2", "G": "6"}
+)
+
+
+def runout_fuzzy(token: str) -> str:
+    """A runout token (from runout_tokens) with look-alike characters folded together:
+    'Y3X 749' readings like 'YEX 7A9' still differ, but 'O'/'0', 'I'/'1', 'S'/'5'... don't."""
+    return token.translate(_CONFUSABLE)
+
+
 def identifier_key(id_type: str | None, value: str | None) -> str | None:
     if id_type == "Barcode":
         return barcode_key(value)

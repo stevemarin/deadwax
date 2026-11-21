@@ -1,17 +1,22 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, ROLE_LABELS, type Item, type Photo, type Role } from "../api";
+import { takePhoto } from "../capture";
 import PhotoSlot, { type SlotState } from "../components/PhotoSlot";
 
 const BASE_ROLES: Role[] = ["front", "back", "label_a", "label_b"];
-// Extra single-photo slots offered as chips (double/triple albums, inner sleeves).
-const EXTRA_ROLES: Role[] = ["label_c", "label_d", "label_e", "label_f"];
-// Roles that can hold several photos (runout: several light angles).
-const MULTI_ROLES: Role[] = ["gatefold", "runout", "other"];
+// Double / triple albums: each extra disc adds two label sides.
+const EXTRA_SIDES: [Role, Role][] = [
+  ["label_c", "label_d"],
+  ["label_e", "label_f"],
+];
+// Roles that can hold several photos.
+const MULTI_ROLES: Role[] = ["gatefold", "inner", "insert", "other"];
 
 /**
- * Guided photo capture for one record. On /add there's no item yet: it's
- * created when the first photo is taken, so abandoned visits leave nothing behind.
+ * A record's photos: covers, labels, extras. (Adding records is pages/Scan.tsx;
+ * runouts are typed on the record page, not photographed.) Photos with roles not
+ * offered here — e.g. runout photos from before — still show, so they can go.
  */
 export default function Capture() {
   const { id } = useParams();
@@ -19,42 +24,30 @@ export default function Capture() {
   const [item, setItem] = useState<Item | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [slots, setSlots] = useState<Record<string, SlotState>>({});
-  const [extra, setExtra] = useState<Role[]>([]);
-  const creating = useRef<Promise<Item> | null>(null);
+  const [discs, setDiscs] = useState(1);
 
   useEffect(() => {
-    if (!id) {
-      setItem(null);
-      return;
-    }
+    if (!id) return;
     api
       .getItem(id)
       .then((it) => {
         setItem(it);
-        // reveal extra slots that already have photos
-        setExtra(EXTRA_ROLES.filter((r) => it.photos.some((p) => p.role === r)));
+        let used = 1;
+        EXTRA_SIDES.forEach((roles, i) => {
+          if (it.photos.some((p) => roles.includes(p.role))) used = i + 2;
+        });
+        setDiscs(used);
       })
       .catch((e) => setError(e.message));
   }, [id]);
 
-  const ensureItem = async (): Promise<Item> => {
-    if (item) return item;
-    // Don't change the URL here: /add and /items/:id/capture are different routes,
-    // so navigating would remount this page mid-upload. The draft is in the
-    // collection either way.
-    creating.current ??= api.createItem();
-    const it = await creating.current;
-    setItem((cur) => cur ?? it);
-    return it;
-  };
-
   // Multi-role uploads get a unique slot key so several can be in flight.
   const upload = async (role: Role, file: File, key: string = role) => {
+    if (!item) return;
     const preview = URL.createObjectURL(file);
     setSlots((s) => ({ ...s, [key]: { progress: 0, preview } }));
     try {
-      const it = await ensureItem();
-      const photo = await api.uploadPhoto(it.id, role, file, (p) =>
+      const photo = await api.uploadPhoto(item.id, role, file, (p) =>
         setSlots((s) => ({ ...s, [key]: { ...s[key], progress: p } })),
       );
       setItem(
@@ -77,28 +70,11 @@ export default function Capture() {
       URL.revokeObjectURL(preview);
     }
   };
+  const addMulti = (role: Role) => takePhoto((f) => upload(role, f, `${role}:${Date.now()}`));
 
   const remove = async (photo: Photo) => {
     await api.deletePhoto(photo.id);
     setItem((cur) => cur && { ...cur, photos: cur.photos.filter((p) => p.id !== photo.id) });
-  };
-
-  const photoFor = (role: Role) => item?.photos.find((p) => p.role === role);
-  const multiPhotos = item?.photos.filter((p) => MULTI_ROLES.includes(p.role)) ?? [];
-  const pendingMulti = Object.entries(slots).filter(([k]) => k.includes(":"));
-  const uploading = Object.values(slots).some((s) => s.progress !== undefined);
-  const count = item?.photos.length ?? 0;
-
-  const addMulti = (role: Role) => {
-    const input = document.createElement("input");
-    input.type = "file";
-    input.accept = "image/*";
-    input.setAttribute("capture", "environment");
-    input.onchange = () => {
-      const f = input.files?.[0];
-      if (f) upload(role, f, `${role}:${Date.now()}`);
-    };
-    input.click();
   };
 
   if (error)
@@ -108,21 +84,34 @@ export default function Capture() {
         <Link to="/">Back</Link>
       </div>
     );
+  if (!item)
+    return (
+      <div className="page">
+        <div className="spinner" />
+      </div>
+    );
+
+  const slotRoles = [...BASE_ROLES, ...EXTRA_SIDES.slice(0, discs - 1).flat()];
+  const photoFor = (role: Role) => item.photos.find((p) => p.role === role);
+  // multi-role photos, and any role not offered as a slot (old runout photos)
+  const others = item.photos.filter((p) => !slotRoles.includes(p.role));
+  const pending = Object.entries(slots).filter(([k]) => k.includes(":"));
+  const uploading = Object.values(slots).some((s) => s.progress !== undefined);
 
   return (
     <div className="page">
       <header className="topbar">
-        <Link to={item && count ? `/items/${item.id}` : "/"} className="back" aria-label="Back">
+        <Link to={`/items/${item.id}`} className="back" aria-label="Back to the record">
           ‹
         </Link>
-        <h2>{item?.title ?? "Photograph a record"}</h2>
+        <h2>{item.title ?? "Photos"}</h2>
       </header>
       <p className="muted small" style={{ marginTop: 0 }}>
         Tap a slot to use the camera. Front, back and both labels give the best match.
       </p>
 
       <div className="slots">
-        {[...BASE_ROLES, ...extra].map((role) => (
+        {slotRoles.map((role) => (
           <PhotoSlot
             key={role}
             role={role}
@@ -132,22 +121,20 @@ export default function Capture() {
             onRemove={remove}
           />
         ))}
-        {multiPhotos.map((p) => (
+        {others.map((p) => (
           <PhotoSlot key={p.id} role={p.role} photo={p} onFile={() => {}} onRemove={remove} />
         ))}
-        {pendingMulti.map(([k, s]) => (
+        {pending.map(([k, s]) => (
           <PhotoSlot key={k} role={k.split(":")[0] as Role} state={s} onFile={() => {}} />
         ))}
       </div>
 
       <div className="add-more">
-        {EXTRA_ROLES.filter((r) => !extra.includes(r))
-          .slice(0, 2)
-          .map((r) => (
-            <button key={r} className="chip" onClick={() => setExtra((e) => [...e, r])}>
-              ＋ {ROLE_LABELS[r]}
-            </button>
-          ))}
+        {discs <= EXTRA_SIDES.length && (
+          <button className="chip" onClick={() => setDiscs((d) => d + 1)}>
+            ＋ Disc {discs + 1} labels
+          </button>
+        )}
         {MULTI_ROLES.map((r) => (
           <button key={r} className="chip" onClick={() => addMulti(r)}>
             ＋ {ROLE_LABELS[r]}
@@ -158,14 +145,10 @@ export default function Capture() {
       <div className="bottom-bar">
         <button
           className="btn primary block"
-          disabled={!item || count === 0 || uploading}
-          onClick={() => item && navigate(`/items/${item.id}`)}
+          disabled={uploading}
+          onClick={() => navigate(`/items/${item.id}`, { state: { autoIdentify: true } })}
         >
-          {uploading
-            ? "Uploading…"
-            : count
-              ? `Identify (${count} photo${count === 1 ? "" : "s"})`
-              : "Take at least one photo"}
+          {uploading ? "Uploading…" : "Done"}
         </button>
       </div>
     </div>

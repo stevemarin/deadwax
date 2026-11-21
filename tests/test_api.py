@@ -1,6 +1,7 @@
 import io
 
 import pytest
+from conftest import sqlite_only
 from fastapi.testclient import TestClient
 from PIL import Image
 
@@ -66,6 +67,46 @@ def test_item_lifecycle_with_photos(client, tmp_path):
     assert client.delete(f"/api/items/{item['id']}").status_code == 204
     assert client.get(f"/api/items/{item['id']}").status_code == 404
     assert not (tmp_path / "photos" / item["id"]).exists()
+    assert all(i["id"] != item["id"] for i in client.get("/api/items").json())
+    assert client.delete(f"/api/items/{item['id']}").status_code == 404
+    assert client.patch(f"/api/items/{item['id']}", json={"notes": "x"}).status_code == 404
+
+
+def test_deletes_leave_tombstones(client, collection_db):
+    """Deleted items and photos stay as rows with deleted_at, so a later sync can
+    propagate the delete instead of resurrecting the record."""
+    item = client.post("/api/items").json()
+    photo = client.post(
+        f"/api/items/{item['id']}/photos",
+        data={"role": "front"},
+        files={"file": ("a.jpg", jpeg(), "image/jpeg")},
+    ).json()
+    assert client.delete(f"/api/photos/{photo['id']}").status_code == 204
+    assert client.get(f"/api/items/{item['id']}").json()["photos"] == []
+    assert client.delete(f"/api/photos/{photo['id']}").status_code == 404
+    client.delete(f"/api/items/{item['id']}")
+
+    with collection_db.connect() as con:
+        (item_dead,) = con.execute(
+            "SELECT deleted_at FROM items WHERE id=?", (item["id"],)
+        ).fetchone()
+        (photo_dead,) = con.execute(
+            "SELECT deleted_at FROM photos WHERE id=?", (photo["id"],)
+        ).fetchone()
+    assert item_dead is not None and photo_dead is not None
+
+
+def test_deleted_record_keeps_nothing_but_the_tombstone(client, collection_db):
+    item = client.post("/api/items").json()
+    client.patch(
+        f"/api/items/{item['id']}",
+        json={"release_id": 1, "notes": "private note", "value": 99, "media_grade": "NM"},
+    )
+    client.delete(f"/api/items/{item['id']}")
+    with collection_db.connect() as con:
+        row = con.execute("SELECT * FROM items WHERE id=?", (item["id"],)).fetchone()
+    kept = {k for k, v in dict(row).items() if v is not None}
+    assert kept == {"id", "status", "user_id", "created_at", "updated_at", "deleted_at"}
 
 
 def test_rejects_bad_uploads(client):
@@ -137,7 +178,9 @@ def test_identify_from_barcode_photo(client, tmp_path):
     ident = out["identify"]
     assert ident["barcodes"][0]["text"] == "0074643135016"
     assert ident["candidates"][0]["id"] == 3
-    assert ident["extraction"] is None and any("ANTHROPIC_API_KEY" in w for w in ident["warnings"])
+    assert ident["extraction"] is None and ident["warnings"] == []  # matching is local
+    read = client.post(f"/api/items/{item['id']}/identify?read=true").json()["identify"]
+    assert any("ANTHROPIC_API_KEY" in w for w in read["warnings"])
     # stored: a fresh GET returns the same result without re-running
     assert client.get(f"/api/items/{item['id']}").json()["identify"]["candidates"][0]["id"] == 3
 
@@ -166,22 +209,25 @@ def test_rating_and_match_confidence(client):
     assert client.patch(url, json={"match_confidence": "sure"}).status_code == 422
 
 
-def test_match_confidence_from_identification(client, tmp_path):
-    """Choosing the release the comparison picked records its confidence."""
+def test_match_confidence_from_identification(client, tmp_path, collection_db):
+    """Choosing the release your answers narrowed it to records how."""
     from vinyl.api.store import Store
 
     item = client.post("/api/items").json()
-    store = Store(tmp_path / "collection.sqlite", tmp_path / "photos")
+    store = Store(collection_db, tmp_path / "photos")
     store.save_identify(
         item["id"],
         {
             "candidates": [{"id": 1, "score": 40}, {"id": 2, "score": 38}],
             "assessment": {"verdict": "pressing", "release_ids": [1, 2]},
-            "compare": {
+            "narrow": {
+                "candidate_ids": [2],
                 "choice": 2,
-                "confidence": "medium",
-                "answers": [],
-                "reasoning": "Runout has STERLING.",
+                "question": None,
+                "asked": ["stamp:STERLING"],
+                "answers": [
+                    {"question": "Is the word “STERLING” stamped or etched in the runout?", "answer": "Yes"}
+                ],
             },
         },
     )
@@ -195,6 +241,7 @@ def test_match_confidence_from_identification(client, tmp_path):
     assert got["match_basis"].startswith("You picked it from the photo matches")
 
 
+@sqlite_only
 def test_old_collection_db_migrates(tmp_path, db):
     """price is dropped, raw Discogs dates are normalized, and matched items get a
     match certainty, all without changing updated_at."""
@@ -263,17 +310,15 @@ def test_collection_search(client):
     assert search("stockholm")["items"] == []
 
 
-def test_backfills_release_details(tmp_path, db):
+def test_backfills_release_details(tmp_path, db, collection_db):
     """Items matched before released/tracks existed get them on the next start."""
-    import sqlite3
     from vinyl.api.app import create_app
 
     path = type(tmp_path)(db.execute("PRAGMA database_list").fetchone()[2])
     c = TestClient(create_app(data_dir=tmp_path, discogs_path=path, web_dist=tmp_path / "nope"))
     item = c.post("/api/items").json()
     c.patch(f"/api/items/{item['id']}", json={"release_id": 1})
-    con = sqlite3.connect(tmp_path / "collection.sqlite")
-    with con:
+    with collection_db.connect() as con:
         con.execute("UPDATE items SET released=NULL, tracks=NULL")
     before = c.get(f"/api/items/{item['id']}").json()["updated_at"]
 
@@ -282,3 +327,26 @@ def test_backfills_release_details(tmp_path, db):
     assert after["released"] and after["updated_at"] == before
     song = c.get("/api/releases/1").json()["tracks"][0]["title"]
     assert c.get("/api/items/search", params={"q": song}).json()["items"]
+
+
+def test_typed_runouts(client):
+    """Type the runouts (no photos needed) and identify from them."""
+    item = client.post("/api/items").json()
+    url = f"/api/items/{item['id']}"
+    assert client.post(f"{url}/identify").status_code == 422  # nothing to go on yet
+
+    got = client.patch(
+        url,
+        json={"runouts": [{"side": "A", "text": " AL 31350-2C PIT "}, {"side": "B", "text": ""}]},
+    ).json()
+    assert got["runouts"] == [{"side": "A", "text": "AL 31350-2C PIT"}]  # trimmed, empties dropped
+    assert client.patch(url, json={"runouts": [{"side": "Z", "text": "x"}]}).status_code == 422
+
+    ident = client.post(f"{url}/identify").json()["identify"]
+    assert ident["candidates"][0]["id"] == 5
+    assert ident["funnel"]["factors"] == ["runout"] and ident["funnel"]["album"] >= 2
+
+    assert client.patch(url, json={"runouts": []}).json()["runouts"] == []
+    # and they go with a deleted record
+    client.patch(url, json={"runouts": [{"side": "A", "text": "AL 31350-2C PIT"}]})
+    client.delete(url)

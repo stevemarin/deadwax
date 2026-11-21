@@ -13,10 +13,26 @@ interface Props {
   state?: SlotState;
   onFile: (role: Role, file: File) => void;
   onRemove?: (photo: Photo) => void;
+  /** Remove a photo that only exists on this device (batch scan). */
+  onClear?: () => void;
+  /** Overrides the role's name and hint (e.g. quick mode's "Center label"). */
+  label?: string;
+  hint?: string;
 }
 
 /** One photo slot. Tapping opens the rear camera; "Library" picks an existing photo. */
-export default function PhotoSlot({ role, photo, state, onFile, onRemove }: Props) {
+export default function PhotoSlot({
+  role,
+  photo,
+  state,
+  onFile,
+  onRemove,
+  onClear,
+  label,
+  hint,
+}: Props) {
+  const name = label ?? ROLE_LABELS[role];
+  const help = hint ?? ROLE_HINTS[role];
   const camera = useRef<HTMLInputElement>(null);
   const library = useRef<HTMLInputElement>(null);
   const busy = state?.progress !== undefined;
@@ -33,7 +49,7 @@ export default function PhotoSlot({ role, photo, state, onFile, onRemove }: Prop
       className={`slot ${src ? "filled" : ""} ${busy ? "busy" : ""}`}
       role="button"
       tabIndex={0}
-      aria-label={`${ROLE_LABELS[role]}: ${src ? "retake" : "take photo"}`}
+      aria-label={`${name}: ${src ? "retake" : "take photo"}`}
       onClick={() => !busy && camera.current?.click()}
       onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && camera.current?.click()}
     >
@@ -42,15 +58,16 @@ export default function PhotoSlot({ role, photo, state, onFile, onRemove }: Prop
 
       {src ? (
         <>
-          <img src={src} alt={ROLE_LABELS[role]} />
-          <div className="caption">{ROLE_LABELS[role]}</div>
-          {photo && onRemove && !busy && (
+          <img src={src} alt={name} />
+          <div className="caption">{name}</div>
+          {((photo && onRemove) || onClear) && !busy && (
             <button
               className="remove"
               aria-label="Remove photo"
               onClick={(e) => {
                 e.stopPropagation();
-                onRemove(photo);
+                if (photo && onRemove) onRemove(photo);
+                else onClear?.();
               }}
             >
               ✕
@@ -62,8 +79,8 @@ export default function PhotoSlot({ role, photo, state, onFile, onRemove }: Prop
           <div className="icon" aria-hidden>
             📷
           </div>
-          <div className="name">{ROLE_LABELS[role]}</div>
-          {ROLE_HINTS[role] && <div className="hint">{ROLE_HINTS[role]}</div>}
+          <div className="name">{name}</div>
+          {help && <div className="hint">{help}</div>}
           <button
             className="library"
             onClick={(e) => {

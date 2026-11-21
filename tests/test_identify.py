@@ -75,7 +75,7 @@ def test_evidence_from_extraction():
         },
         ["123456789012"],
     )
-    assert ev.catnos == ["SK026", "SK 026"] and ev.runouts == ["MPO SK026-A"]
+    assert ev.catnos == ["SK026", "SK 026"] and ev.runouts == [("A", "MPO SK026-A")]
     assert ev.barcodes == ["123456789012"] and ev.label_names == ["Svek"]
 
 
@@ -213,3 +213,30 @@ def test_detail_shared_by_all_contenders_scores_nothing(db):
     assert len(top) == 2 and top[0].score == top[1].score
     assert not any(r.startswith("details match") for c in top for r in c.reasons)
     assert top[0].release_id == 6  # tie -> earliest year, then id
+
+
+def test_typed_runout_alone_finds_the_pressing(db):
+    """No photos, no catalog number: the runout you typed finds and decides it."""
+    from vinyl.identify.match import _runout_prefix, funnel
+
+    assert _runout_prefix("AL 31350-1A △ STERLING") == "AL31350"
+    assert _runout_prefix("BRK-1-6982 LW3") == "BRK16982"  # short first parts keep going
+    assert _runout_prefix("YEX 749-1") == "YEX749"
+    assert _runout_prefix("△ 12") is None  # too short to look up
+    ev = Evidence(runouts=["AL 31350-2C PIT"])
+    cands = match(db, ev)
+    assert cands and cands[0].release_id == 5
+    f = funnel(db, ev, cands, assess(cands))
+    assert f["factors"] == ["runout"] and f["album"] >= 2
+
+
+def test_funnel_counts_pressings(db):
+    from vinyl.identify.match import funnel
+
+    ev = Evidence(catnos=["JC 31350"], artist="Simon & Garfunkel", title="Greatest Hits")
+    cands = match(db, ev)
+    f = funnel(db, ev, cands, assess(cands))
+    # two vinyl pressings of the album, both with this catalog number, both still close
+    assert f["album"] == 2 and f["catno"] == 2 and f["contenders"] == 2
+    assert f["catno_text"] == "JC 31350"
+    assert f["factors"] == ["catalog number"]
