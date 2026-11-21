@@ -28,7 +28,7 @@ make stop
 for "from anywhere": install Tailscale in WSL and the phone, then
 `sudo tailscale serve --bg 8000` → `https://<machine>.<tailnet>.ts.net` (HTTPS, private
 to your devices). Same-Wi-Fi alternative: set `networkingMode=mirrored` in
-`%UserProfile%\.wslconfig`, restart WSL, allow port 8000 in Windows Firewall, and open
+`%UserProfile%\.wslconfig`, restart WSL, mallow port 8000 in Windows Firewall, and open
 `http://<windows-lan-ip>:8000`.
 
 ## Discogs data
@@ -52,6 +52,7 @@ make help             # everything else
 Variables: `DATE=20261101`, `KINDS="releases"`, `LIMIT=50000`, `WORKERS=8`.
 
 Notes:
+
 - data.discogs.com rate-limits aggressively (HTTP 429 with `Retry-After` ≈ 1 h). The
   downloader honors it and waits; don't run parallel downloads. Range requests
   aren't supported, so an interrupted file restarts.
@@ -66,7 +67,7 @@ Notes:
 Everything in the dump is kept. Matching-relevant parts:
 
 | Table | Use |
-|---|---|
+| --- | --- |
 | `releases` | title, country, year, master_id, `is_vinyl`, `vinyl_discs`, `format_summary` |
 | `release_labels.catno_key` | normalized catalog number (`SHVL-804` → `SHVL804`) |
 | `release_identifiers` | barcodes (`value_key` = digits, leading zeros dropped so UPC/EAN agree) and per-side `Matrix / Runout` strings with descriptions |

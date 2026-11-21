@@ -11,6 +11,12 @@
 SHELL := /bin/bash
 .DEFAULT_GOAL := help
 
+# Secrets/settings (e.g. ANTHROPIC_API_KEY) from .env, exported to every recipe.
+# .env is read as Make syntax: plain KEY=value lines, no quotes, no `$` or `#` in values.
+# Only the names defined in .env are exported, not the Makefile's own variables.
+-include .env
+export $(shell sed -nE 's/^([A-Za-z_][A-Za-z0-9_]*)=.*/\1/p' .env 2>/dev/null)
+
 UV      ?= uv
 NPM     ?= npm
 CLI     := $(UV) run vinyl-data

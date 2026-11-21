@@ -6,7 +6,7 @@ app used from an iPhone (no native iOS app — there's no Mac/Xcode in the loop)
 
 ## Layout
 
-```
+```text
 src/vinyl/discogs/    Discogs monthly dump -> SQLite (download, parse, build, CLI `vinyl-data`)
 src/vinyl/api/        FastAPI app: collection store, photo handling, Discogs queries
 src/vinyl/identify/   photo -> release: barcodes (zxing) -> Claude extraction -> match/score
