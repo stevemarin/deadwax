@@ -336,13 +336,20 @@ def _short_code(t: str) -> bool:
     return len(t) <= 3 and t.isalnum() and (any(c.isdigit() for c in t) or len(t) == 1)
 
 
+def _suffix_shape(t: str) -> bool:
+    """Digits and side letters only ('1A', '2', 'B', 'A1'): how lacquer / side suffixes
+    look. 'T1', 'P', 'S1' don't, so after the number those are plant marks if known."""
+    return all(c.isdigit() or c in SIDES for c in t)
+
+
 def roles(text: str, marks: Mapping[str, Sequence[Mark]] | None = None) -> list[tuple[str, str]]:
     """(token, role) for one runout string. A runout isn't a bag of tokens: there's the
     matrix number with its letter prefix ('YEX 749'), the lacquer / side suffixes right
     after it ('-2', '1A'), and marks anywhere: an engineer's ('RL', 'KPG'), a mastering
     house's (STERLING), a plant's ('T1', 'MR'). `marks` (from `marks.lookup`) says which
-    tokens are someone's mark; without it they're 'word' / 'code'. Position wins over the
-    mark table: a code right after the matrix number is its suffix."""
+    tokens are someone's mark; without it they're 'word' / 'code'. Right after the matrix
+    number, a short code shaped like a suffix ('1A', '2', 'A1') is the suffix even if
+    some plant also writes it; one that isn't ('T1', 'P') is a mark when it's known."""
     marks = marks or {}
     toks = tokens(text)
     num = _number_at(toks)
@@ -352,10 +359,8 @@ def roles(text: str, marks: Mapping[str, Sequence[Mark]] | None = None) -> list[
     for i, t in enumerate(toks):
         if i == num or i == pre_at:
             role = "matrix"
-        elif num is not None and i > num and in_suffix and _short_code(t) and t not in marks:
-            role = "suffix"
-        elif num is not None and i == num + 1 and _short_code(t):
-            role = "suffix"  # '1A' right after the number, even if some plant uses it
+        elif in_suffix and _short_code(t) and (t not in marks or _suffix_shape(t)):
+            role = "suffix"  # '1A' after the number, even if some plant also writes 1A
         elif t in marks:
             role = marks[t][0].role
         elif not t.isalnum():

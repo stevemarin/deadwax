@@ -96,6 +96,13 @@ Use the Makefile (`make help` lists everything):
   `/runout-suggestions` offers the album's known runouts while typing. Old runout photos
   still display. `runouts.roles` labels tokens (matrix, suffix, engineer, studio, plant,
   …) using `marks.lookup` (the build's signature tables).
+- **Typed marks count through credits** (`marks.credit_points`, ±12, below runouts' 30):
+  a mark (RL, T1, STERLING) a candidate's runouts don't show gains when its credits name
+  that engineer/studio/plant, loses when a _decisive_ credit (Pressed By, Lacquer Cut
+  At/By, Mastered At/By) names another, and loses a little outside the mark's years.
+  Only firm marks count against (unambiguous, ≥25% share, ≥200 releases, not a single
+  letter); numbers and suffix-shaped codes are never marks. Questions can ask whose
+  plant/studio/engineer mark is in the runout (`mark:<role>`, from decisive credits).
 - **Questions come from the Discogs data, never the model** (`pressings.py`). `groups`
   folds entries with the same catno + runouts and says what differs — they're incomplete
   entries, not duplicates: never delete them. `next_question` picks the visible attribute

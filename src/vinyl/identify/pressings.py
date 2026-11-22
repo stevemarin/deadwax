@@ -10,7 +10,8 @@ entered without the lacquer suffix. So:
   says what still differs between them (country, year, label, label colour), or that
   nothing does (the same pressing entered more than once);
 - `next_question` picks the one thing you can see on the record in hand — label
-  colour, label name, "Made in…", a word on the sleeve, a runout mark — that splits the
+  colour, label name, "Made in…", a word on the sleeve, a runout mark, whose plant /
+  studio / engineer mark it carries (from the entries' credits) — that splits the
   remaining candidates most evenly. Answers narrow the list locally.
 
 Questions used to be written by the model from each candidate's Discogs entry. They
@@ -159,6 +160,18 @@ def _stamp(tok: str) -> bool:
     return not tok.isalnum() and (not tok.isascii() or tok == "~")
 
 
+_MARK_QUESTIONS = {
+    "plant": "Which of these pressing-plant marks is in the runout?",
+    "studio": "Which of these mastering-studio marks is in the runout?",
+    "engineer": "Which of these cutting engineers' marks is in the runout?",
+}
+
+
+def _mark_label(m: dict) -> str:
+    """'“T1” or “T” (Columbia Records Pressing Plant, Terre Haute)'."""
+    return " or ".join(f"“{t}”" for t in m["tokens"]) + f" ({m['name']})"
+
+
 def _sided(c: dict) -> dict[str | None, list[str]]:
     out: dict[str | None, list[str]] = defaultdict(list)
     for r in c.get("runouts") or []:
@@ -176,7 +189,11 @@ def _attrs(cands: list[dict], skip: set[str], readings: list) -> list[tuple[str,
     attrs.append(("label_colour", "What colour is the center label?", one("label_colour")))
     attrs.append(("label", "Which record label's name is on the center label?", one("label")))
     attrs.append(
-        ("country", "Where was it made? Look for “Made in …” on the label or the back.", one("country"))
+        (
+            "country",
+            "Where was it made? Look for “Made in …” on the label or the back.",
+            one("country"),
+        )
     )
 
     # the matrix number with its suffix, per side: what the runout starts with
@@ -208,14 +225,29 @@ def _attrs(cands: list[dict], skip: set[str], readings: list) -> list[tuple[str,
             )
         )
 
-    # stamps and symbols: words / marks some entries list and other detailed ones don't
+    # whose mark is in the runout: the plant / studio / engineer each entry credits, shown
+    # by the marks they're known to leave ('T1', 'P', 'RL'), even where the entry's own
+    # runouts don't list them
     typed = {t for _, text in readings for t in R.tokens(text)}
-    per = {c["id"]: {t for v in sum(sided[c["id"]].values(), []) for t in R.tokens(v)} for c in cands}
+    for role, prompt in _MARK_QUESTIONS.items():
+        vals = {
+            c["id"]: {_mark_label(m) for m in c.get("marks") or [] if m["role"] == role} or None
+            for c in cands
+        }
+        shown = {
+            t for c in cands for m in c.get("marks") or [] if m["role"] == role for t in m["tokens"]
+        }
+        if any(R.tok_sim(t, x) >= 0.85 for t in shown for x in typed):
+            continue  # you typed one of them: it's been scored
+        attrs.append((f"mark:{role}", prompt, vals))
+
+    # stamps and symbols: words / marks some entries list and other detailed ones don't
+    per = {
+        c["id"]: {t for v in sum(sided[c["id"]].values(), []) for t in R.tokens(v)} for c in cands
+    }
     common = R.common_tokens([[(None, v) for v in sum(sided[c["id"]].values(), [])] for c in cands])
     # the matrix number's own parts ('YEX', '749') aren't stamps
-    base = {
-        t for c in cands for v in sum(sided[c["id"]].values(), []) for t in _matrix_part(v)
-    }
+    base = {t for c in cands for v in sum(sided[c["id"]].values(), []) for t in _matrix_part(v)}
     stamps = Counter(t for ts in per.values() for t in ts if t not in common | base and _stamp(t))
     for tok, _ in stamps.most_common(MAX_STAMPS):
         if any(R.tok_sim(tok, t) >= 0.85 for t in typed):

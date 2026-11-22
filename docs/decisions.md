@@ -98,6 +98,22 @@ reasons. When a decision changes, add a dated entry here rather than rewriting t
   1.2% → 1.1%. Small on that test, which mostly exercises easy cases; the target cases
   (side, plant, mono/stereo letters) are a small share of any album. `runouts.roles`
   and `marks.lookup` label tokens for step 3 but don't score yet.
+- **Marks count through credits** (2026-11-21, step 3). Many entries credit who cut and
+  pressed a record but record only the base matrix. A typed mark the candidate's runouts
+  don't show now gains +8 when its credits name that engineer/studio/plant, loses 4–8
+  when a decisive credit names another, and −5 outside the mark's years (capped ±12,
+  below runouts' 30: second-hand evidence). Tuned on the dump by checking each release's
+  own credits against marks really in its runouts: at first 7.4% of plant marks were
+  "contradicted" by their own credits — junk marks (bare numbers, '1A', one-letter credit
+  spellings like Kees Grijpink's 'C', small studios' words) and "Manufactured By" (often
+  the label company). With numbers and suffix-shaped codes never marks, only firm marks
+  (unambiguous, ≥25% share, ≥200 releases, not one letter) counting against, only
+  decisive credits contradicting, and no era end for marks still in use: plant 0.5%,
+  engineer 0.2%, studio 0% false contradictions; credits support the real mark 35–47% of
+  the time. On 1,530 sparse-entry readings (true pressing's runout typed, every entry cut
+  to its base matrix), top candidates crediting the right plant/cutter went 73% → 95%,
+  ties at the top 3.8 → 2.6. New question `mark:<role>` ("which of these plant marks is
+  in the runout?"), options from decisive credits with their learned marks.
 
 ## Photos
 

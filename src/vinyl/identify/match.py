@@ -19,7 +19,9 @@ from dataclasses import dataclass, field, replace
 from difflib import SequenceMatcher
 
 from vinyl.discogs import normalize as N
+from vinyl.discogs import signatures as SIG
 
+from . import marks as M
 from . import pressings
 from . import runouts as R
 
@@ -58,7 +60,9 @@ class Evidence:
             label_names=[lab["name"] for lab in d.get("labels") or [] if lab.get("name")],
             artist=d.get("artist"),
             title=d.get("title"),
-            runouts=[(_side(m.get("side")), m["text"]) for m in d.get("matrix") or [] if m.get("text")],
+            runouts=[
+                (_side(m.get("side")), m["text"]) for m in d.get("matrix") or [] if m.get("text")
+            ],
             tracks=[t["title"] for t in d.get("tracks") or [] if t.get("title")],
             disc_count=d.get("disc_count"),
             year=d.get("year"),
@@ -167,6 +171,7 @@ def _retrieve(con: sqlite3.Connection, ev: Evidence, limit: int) -> set[int]:
                 "SELECT release_id FROM release_labels WHERE catno_key=? LIMIT 500", (ck,)
             )
         )
+
     def by_prefix(prefix: str, n: int) -> set[int]:
         return {
             r[0]
@@ -268,17 +273,39 @@ def _load(con: sqlite3.Connection, rid: int) -> dict:
         for t, desc, v, _ in ids
         if t not in ("Barcode", "Matrix / Runout") and v
     ]
-    companies = [
-        f"{n} {role or ''}"
-        for n, role in con.execute(
-            "SELECT name, entity_type_name FROM release_companies WHERE release_id=?", (rid,)
-        )
-    ]
+    company_rows = con.execute(
+        "SELECT company_id, name, entity_type_name FROM release_companies WHERE release_id=?",
+        (rid,),
+    ).fetchall()
+    companies = [f"{n} {role or ''}" for _, n, role in company_rows]
+    d["credits"] = [
+        M.Credit("company", cid, n, role)
+        for cid, n, role in company_rows
+        if cid and role in SIG.COMPANY_ROLES
+    ] + _engineers(con, rid)
     d["label_colour"] = pressings.label_colour(notes)
     d["detail_terms"] = _terms(
         " ".join([notes, *other_ids, *companies, *(f"{a or ''} {b or ''}" for a, b in formats)])
     )
     return d
+
+
+def _engineers(con: sqlite3.Connection, rid: int) -> list[M.Credit]:
+    """Who cut / mastered it (the serving copy keeps only these credits; a serving copy
+    made before it kept them has none)."""
+    try:
+        rows = con.execute(
+            "SELECT artist_id, name, role FROM release_extraartists "
+            f"WHERE release_id=? AND {SIG.engineer_role_sql()}",
+            (rid,),
+        ).fetchall()
+    except sqlite3.OperationalError:
+        return []
+    return [
+        M.Credit("engineer", aid, n, SIG.role_of(role or "", SIG.ENGINEER_ROLES))
+        for aid, n, role in rows
+        if aid
+    ]
 
 
 _STOP = {
@@ -325,6 +352,7 @@ def _score(
     d: dict,
     common_tokens: set[str] = frozenset(),
     common_details: set[str] = frozenset(),
+    typed_marks: dict[str, list[M.Mark]] | None = None,
 ) -> tuple[float, list[str]]:
     score, why = 0.0, []
 
@@ -354,6 +382,12 @@ def _score(
             why.append(f"runout matches ({matched}/{len(ev.runouts)} read)")
         if differs:
             why.append(f"runout differs: {differs}")
+    if typed_marks:
+        # marks the candidate's runouts don't show, through its credits and era
+        own = {t for _, v in d["runouts"] for t in R.tokens(v)}
+        pts, mark_why = M.credit_points(typed_marks, d["credits"], own, d["year"])
+        score += pts
+        why += mark_why
 
     a, t = _sim(ev.artist, d["artist"]), _sim(ev.title, d["title"])
     score += 15 * a + 15 * t
@@ -422,11 +456,14 @@ def match(
     common = R.common_tokens([d["runouts"] for d in group])
     detail_sets = [d["detail_terms"] for d in group if d["detail_terms"]]
     common_details = set.intersection(*detail_sets) if len(detail_sets) >= 2 else set()
+    found = M.lookup(con, {t for _, text in ev.runouts for t in R.tokens(text)})
+    typed_marks = M.mark_tokens(ev.runouts, found)
+    sigs = M.signatures_of(con, {(c.kind, c.ref_id) for d in loaded for c in d["credits"]})
 
     out = []
     for d in loaded:
         rid = d["id"]
-        s, why = _score(ev, d, common, common_details)
+        s, why = _score(ev, d, common, common_details, typed_marks)
         first = d["labels"][0] if d["labels"] else (None, None, None)
         out.append(
             Candidate(
@@ -445,12 +482,26 @@ def match(
                     "master_id": d["master_id"],
                     "label_colour": d["label_colour"],
                     "runouts": [{"side": desc, "value": v} for desc, v in d["runouts"]],
+                    # credited engineers / studios / plants with their learned marks,
+                    # for questions ("which of these plant marks is in the runout?")
+                    "marks": _credited_marks(d["credits"], sigs),
                 },
             )
         )
     # ties (common among pressings) list earliest first; unknown years last
     out.sort(key=lambda c: (-c.score, c.summary["year"] or 9999, c.release_id))
     return out[:limit]
+
+
+def _credited_marks(credits: list[M.Credit], sigs: dict) -> list[dict]:
+    out: dict[tuple[str, str], dict] = {}
+    for c in credits:
+        if c.credit not in M.DECISIVE:
+            continue  # "Manufactured By" Columbia Records is the label company, not a plant
+        toks = sigs.get((c.kind, c.ref_id))
+        if toks:
+            out.setdefault((c.role, c.name), {"role": c.role, "name": c.name, "tokens": toks})
+    return list(out.values())
 
 
 def assess(cands: list[Candidate]) -> dict:

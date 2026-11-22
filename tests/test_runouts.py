@@ -163,7 +163,7 @@ def test_roles():
     from vinyl.identify.marks import Mark
 
     def mark(tok, role):
-        return [Mark(tok, "x", role, "", 0.5, 100, None, None)]
+        return [Mark(tok, "company", 0, "x", role, "", 0.5, 100, None, None)]
 
     marks = {"T1": mark("T1", "plant"), "RL": mark("RL", "engineer")}
     marks["STERLING"] = mark("STERLING", "studio")
@@ -182,9 +182,12 @@ def test_roles():
         ("2", "suffix"),
         ("A", "suffix"),
     ]
-    # right after the number, a code is the suffix even if a plant uses it; no marks known
-    assert R.roles("XSM 12345 T1 PORKY", marks)[2] == ("T1", "suffix")
-    assert R.roles("XSM 12345 T1 PORKY")[3] == ("PORKY", "word")
+    # right after the number: a suffix-shaped code is the suffix even if a plant uses it;
+    # a known mark that isn't suffix-shaped is the mark; unknown, it's the suffix
+    marks["1A"] = mark("1A", "plant")
+    assert R.roles("XSM 12345 1A T1", marks)[2:] == [("1A", "suffix"), ("T1", "plant")]
+    assert R.roles("XSM 12345 T1 PORKY", marks)[2] == ("T1", "plant")
+    assert R.roles("XSM 12345 T1 PORKY")[2:] == [("T1", "suffix"), ("PORKY", "word")]
 
 
 def test_marks_lookup():
