@@ -16,7 +16,7 @@ from pathlib import Path
 
 from tqdm import tqdm
 
-from . import schema, signatures
+from . import musicbrainz, schema, signatures
 from .parse import PARSERS, iter_chunks, open_dump, parse_chunk
 
 # Load order doesn't matter for correctness (no FK enforcement); small first so
@@ -123,6 +123,13 @@ def build(
     if "releases" in kinds:
         print("Learning runout signatures…", flush=True)
         signatures.build(con)
+    if "artists" in kinds:
+        # The newest MusicBrainz dump already downloaded (`make musicbrainz` fetches one);
+        # without it, sort names come from the Discogs rules alone.
+        dumps = sorted(musicbrainz.DUMPS.glob("artist_*.tar.xz"))
+        print(f"Artist sort names ({dumps[-1].name if dumps else 'no MusicBrainz dump'})…")
+        links = musicbrainz.read_dump(dumps[-1]) if dumps else iter(())
+        musicbrainz.build(con, links, dump=musicbrainz.dump_date(dumps[-1]) if dumps else "")
 
     meta = {
         "dump_date": date,

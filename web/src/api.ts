@@ -282,6 +282,9 @@ export interface ItemSummary extends Omit<Item, "photos" | "identify"> {
   cover_thumb: string | null;
   photo_count: number;
   identify_summary: IdentifySummary | null;
+  /** Where the record files: "Cooper, Alice", "Beatles, The", "Steely Dan" (from the
+   * Discogs DB; null when its release isn't known there). */
+  artist_sort?: string | null;
 }
 
 /** The gist of the last identification, for list rows. */

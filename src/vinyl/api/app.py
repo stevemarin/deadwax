@@ -721,11 +721,24 @@ def create_app(
         response.delete_cookie(SESSION_COOKIE)
 
     # -- collection ---------------------------------------------------------
+    def with_artist_sort(items: list[dict]) -> list[dict]:
+        """Each summary's `artist_sort` from the Discogs DB (null when unknown: the UI
+        falls back to the artist as written, minus a leading "The")."""
+        rid: dict[str, int] = {}
+        for i in items:
+            r = i.get("release_id") or i.get("discogs_release_id")
+            if r:
+                rid[i["id"]] = r
+        sorts = discogs.artist_sorts(list(rid.values()))
+        for i in items:
+            i["artist_sort"] = sorts.get(rid[i["id"]]) if i["id"] in rid else None
+        return items
+
     @app.get("/api/items")
     def list_items(user: CurrentUser, status: str | None = None, ids: str | None = None):
         """ids: comma-separated item ids (batch scan polling its own records)."""
         wanted = [i for i in ids.split(",") if i] if ids else None
-        return store.list_items(user["id"], status, ids=wanted)
+        return with_artist_sort(store.list_items(user["id"], status, ids=wanted))
 
     @app.get("/api/items/search")  # before /api/items/{item_id}, which would swallow it
     def search_items(user: CurrentUser, q: str, field: str | None = None):
@@ -734,7 +747,7 @@ def create_app(
         if field is not None and field not in SEARCH_FIELDS:
             raise HTTPException(422, f"field must be one of {', '.join(SEARCH_FIELDS)}")
         items, counts = store.search(user["id"], q, field)
-        return {"items": items, "fields": counts}
+        return {"items": with_artist_sort(items), "fields": counts}
 
     @app.post("/api/items", status_code=201)
     def create_item(user: CurrentUser, body: NewItem | None = None):

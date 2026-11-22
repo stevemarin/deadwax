@@ -18,6 +18,25 @@ reasons. When a decision changes, add a dated entry here rather than rewriting t
   wantlist release ids is allowed so people can bring an existing Discogs catalogue in.
   Everything else about those releases resolves from the dump. Endpoint shapes come from
   python3-discogs-client because discogs.com refuses automated reads of its docs.
+- **MusicBrainz artist dump for sort names** (2026-11-21). Discogs has no sort names and
+  only a weak person/group signal, so "Cooper, Alice" vs "Steely Dan" can't come from it
+  alone. MusicBrainz's artist JSON dump (CC0 core data; ~1.7 GB, about 3 minutes to
+  read) links 79% of vinyl releases' artists to their Discogs id (95% of artists with ≥50
+  vinyl releases, 99% with ≥200), with a curated sort name and type. Build time only:
+  `make musicbrainz` writes `mb_artists` and `artist_sort` into the full DB, `thin` copies the
+  sort names (and vinyl `release_artists`, which serving lacked), and the app never calls
+  MusicBrainz. MusicBrainz's sort name gives the _split_ (where the surname is); it's
+  applied to the Discogs spelling, because its own spellings aren't what's on the sleeve
+  ("Chopin, Fryderyk", "Česká filharmonie"). Owner's rule: a band named after a person in
+  it files as that person (the Alice Cooper band → "Cooper, Alice"; Jethro Tull stays);
+  only when the member is known to be a real person (MusicBrainz Person or a Discogs real
+  name), since one-person projects list themselves as their own member. Without a
+  MusicBrainz link: members → group, real name or in a group → person, neither → as
+  written. A simple "drop The, invert people" rule alone agreed with MusicBrainz on 76% of
+  the top 3,000 artists. Not taken from MusicBrainz: tags/genres and ratings
+  (supplementary data, different terms; ratings are ruled out anyway). Candidates for
+  later: place/label dates (plant and studio eras for runout marks), release-group first
+  release dates, romanized names. MetaBrainz asks commercial users to become supporters.
 - **"How many people own it" weighting: not doing.** It would need the live API, and it
   would favour common pressings over the rare ones people most want identified.
 - **Two databases.** The Discogs DB is rebuilt monthly and must never touch the user's

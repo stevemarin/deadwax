@@ -5,6 +5,7 @@ vinyl-data download [--date D]       # fetch + verify (default: latest)
 vinyl-data build [--date D]          # parse into data/db/discogs_D.sqlite
 vinyl-data update                    # download + build latest, repoint current
 vinyl-data signatures [DB]           # (re)learn runout signatures into DB (default current)
+vinyl-data musicbrainz [DB]          # artist sort names from MusicBrainz into DB (downloads)
 vinyl-data stats [DB]
 """
 
@@ -96,6 +97,18 @@ def cmd_signatures(args) -> None:
     con.close()
 
 
+def cmd_musicbrainz(args) -> None:
+    """Artist sort names into an existing DB (musicbrainz.py); fetches the latest
+    MusicBrainz artist dump unless --dump names one."""
+    from . import musicbrainz as mb
+
+    dump = args.dump or mb.latest_dump()
+    print(f"Artist sort names in {args.db.resolve().name} from {dump.name}")
+    con = sqlite3.connect(args.db)
+    mb.build(con, mb.read_dump(dump), dump=mb.dump_date(dump))
+    con.close()
+
+
 def cmd_stats(args) -> None:
     con = sqlite3.connect(f"file:{args.db}?mode=ro", uri=True)
     for k, v in con.execute("SELECT key, value FROM meta ORDER BY key"):
@@ -134,6 +147,11 @@ def main(argv: list[str] | None = None) -> None:
     s = sub.add_parser("signatures", help="learn runout signatures into a DB (no rebuild)")
     s.add_argument("db", nargs="?", type=Path, default=CURRENT)
     s.set_defaults(fn=cmd_signatures)
+
+    s = sub.add_parser("musicbrainz", help="artist sort names from MusicBrainz into a DB")
+    s.add_argument("db", nargs="?", type=Path, default=CURRENT)
+    s.add_argument("--dump", type=Path, help="artist_*.tar.xz (default: latest, downloaded)")
+    s.set_defaults(fn=cmd_musicbrainz)
 
     s = sub.add_parser("stats")
     s.add_argument("db", nargs="?", type=Path, default=CURRENT)

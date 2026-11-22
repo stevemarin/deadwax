@@ -33,7 +33,7 @@ KINDS_ARG   := $(if $(KINDS),--kinds $(KINDS))
 WORKERS_ARG := $(if $(WORKERS),--workers $(WORKERS))
 
 .PHONY: help install web-install test test-pg test-fast fmt check list \
-        download download-releases build build-no-fts sample update signatures thin stats \
+        download download-releases build build-no-fts sample update signatures musicbrainz thin stats \
         api web dev web-build serve \
         start stop stop-all status logs \
         clean clean-partial clean-db clean-dumps distclean pg-up pg-down pg-psql pg-migrate
@@ -97,6 +97,9 @@ update: ## Download + build latest month (the monthly refresh)
 
 signatures: ## (Re)learn runout signatures into current.sqlite, no rebuild (~15 min on full DB)
 	$(CLI) signatures
+
+musicbrainz: ## Artist sort names from the MusicBrainz artist dump into current.sqlite (~2 GB download)
+	$(CLI) musicbrainz
 
 thin: ## Serving copy of current.sqlite (vinyl, app tables only) -> data/db/serving.sqlite
 	$(CLI) thin

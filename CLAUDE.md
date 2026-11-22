@@ -12,7 +12,8 @@ removed): `docs/decisions.md`. Open review findings: `docs/review-2026-11-20.md`
 ## Layout
 
 ```text
-src/vinyl/discogs/    Discogs monthly dump -> SQLite (download, parse, build, CLI `vinyl-data`)
+src/vinyl/discogs/    Discogs monthly dump -> SQLite (download, parse, build, CLI `vinyl-data`);
+                      artist sort names with MusicBrainz's artist dump (musicbrainz.py)
 src/vinyl/api/        FastAPI app: collection store, photo handling, Discogs queries,
                       background identify jobs, PDF collection report (report.py)
 src/vinyl/identify/   photos -> release: Claude reads covers once (extract, detect);
@@ -45,7 +46,12 @@ Use the Makefile (`make help` lists everything):
   releases and only the tables the app reads → `data/db/serving.sqlite`. Point the app at
   it with `VINYL_DISCOGS`. The full DB stays the source of truth; a feature that needs a
   dropped table adds it to `thin.KEEP`. Of the credits it keeps only cutting/mastering
-  ones (`release_extraartists`), for runout signatures.
+  ones (`release_extraartists`), for runout signatures; it keeps `release_artists` and
+  their `artist_sort`.
+- `make musicbrainz` — artist sort names into `current.sqlite` (`discogs/musicbrainz.py`):
+  downloads the latest MusicBrainz artist dump to `data/musicbrainz/` (~1.7 GB) unless
+  it's there, writes `mb_artists` and `artist_sort`. `build` does it too from a dump
+  already downloaded (Discogs rules alone without one); `thin` copies the sort names.
 - `make signatures` — (re)learn runout signatures into `current.sqlite` without a rebuild
   (`discogs/signatures.py`; `build` does it too, `thin` copies them): `runout_marks`
   (engineers, mastering houses, plants, with era and genres) and `runout_mark_tokens`
@@ -63,6 +69,11 @@ Use the Makefile (`make help` lists everything):
   (purchase price/value) are user-entered only. The user's own per-item metadata is their
   rating and the match certainty (`identify/certainty.py`, set when a release is chosen,
   editable).
+- **MusicBrainz is build-time only**: its artist dump (CC0 core data) gives sort names
+  and person/group (`artist_sort`; the app reads it via `DiscogsDB.artist_sorts`). Its
+  split goes on the Discogs spelling; a band named after a real person in it files as
+  that person ("Cooper, Alice"; Jethro Tull stays). Never call the MusicBrainz API, and
+  don't take its tags, genres or ratings.
 - **Two databases, kept separate.** Discogs: `data/db/discogs_YYYYMMDD.sqlite`
   (`current.sqlite` symlink, read-only to the app). Collection: Postgres when
   `VINYL_DATABASE_URL` is set, else `data/collection.sqlite` (never touched by rebuilds).

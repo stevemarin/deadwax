@@ -46,7 +46,8 @@ function sortValue(i: ItemSummary, key: SortKey): string | number | null {
     case "released":
       return i.released || (i.year ? String(i.year) : null); // partial ISO, sorts as text
     case "artist":
-      return i.artist ? i.artist.replace(/^the\s+/i, "") : null; // "The Beatles" under B
+      // "Cooper, Alice" under C; without one, "The Beatles" under B
+      return i.artist_sort || (i.artist ? i.artist.replace(/^the\s+/i, "") : null);
     case "album":
       return i.title;
     case "rating":

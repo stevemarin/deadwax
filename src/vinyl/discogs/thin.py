@@ -11,10 +11,12 @@ copy deployed with it keeps:
 
 - of the credits (release_extraartists), only lacquer cutting / mastering ones: they
   say who cut a pressing, which runout signatures identify (signatures.py);
-- the runout signature tables (copied when the source has them, else learned here).
+- the runout signature tables (copied when the source has them, else learned here);
+- release_artists and the artist sort names (`artist_sort`, musicbrainz.py) of those
+  artists, for sorting the collection by artist.
 
-Left out: other credits, release_track_artists, release_artists, series, videos, and
-the artist / label / master tables. When a feature needs one of them, add it to KEEP
+Left out: other credits, release_track_artists, series, videos, mb_artists, and the
+artist / label / master tables. When a feature needs one of them, add it to KEEP
 (and its indexes come along) — the full DB still has it.
 
     vinyl-data thin                     # current.sqlite -> serving_YYYYMMDD.sqlite
@@ -40,6 +42,7 @@ KEEP = (
     "release_companies",
     "release_genres",
     "release_styles",
+    "release_artists",
 )
 
 
@@ -115,12 +118,24 @@ def thin(src: Path, out: Path, log=print) -> dict[str, int]:
     else:
         log("  runout signatures (source has none; learning them)")
         counts.update(signatures.build(con, log=log))
+    sorts: tuple[str, ...] = ()
+    if "artist_sort" in ddl:
+        con.execute(ddl["artist_sort"])
+        counts["artist_sort"] = con.execute(
+            "INSERT INTO artist_sort SELECT s.* FROM src.artist_sort s "
+            "WHERE s.artist_id IN (SELECT artist_id FROM release_artists)"
+        ).rowcount
+        con.commit()
+        sorts = ("artist_sort",)
+        log(f"  artist_sort       {counts['artist_sort']:>12,}")
+    else:
+        log("  artist sort names: source has none (`make musicbrainz`)")
     con.execute(
         "INSERT OR REPLACE INTO meta(key, value) VALUES ('serving_copy_of', ?), "
         "('serving_tables', ?)",
         (
             src.resolve().name,
-            ",".join(("releases", "release_extraartists", *KEEP, *signatures.TABLES)),
+            ",".join(("releases", "release_extraartists", *KEEP, *signatures.TABLES, *sorts)),
         ),
     )
     con.commit()

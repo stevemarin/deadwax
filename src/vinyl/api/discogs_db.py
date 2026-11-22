@@ -96,6 +96,32 @@ class DiscogsDB:
         out = [by_id[i] for i in ids if i in by_id]
         return [r for r in out if r["is_vinyl"]] if vinyl_only else out
 
+    def artist_sorts(self, release_ids: list[int]) -> dict[int, str]:
+        """Release id -> its first artist's sort name ("Cooper, Alice", "Beatles, The";
+        discogs/musicbrainz.py). A collaboration files under its first artist. Empty
+        when the DB predates artist_sort (`make musicbrainz`, then `make thin`)."""
+        ids = sorted(set(release_ids))
+        if not ids or not self.available():
+            return {}
+        out: dict[int, str] = {}
+        with self.connect() as con:
+            for i in range(0, len(ids), 900):  # SQLite's bound-parameter limit
+                chunk = ids[i : i + 900]
+                try:
+                    rows = con.execute(
+                        f"""SELECT ra.release_id, s.sort_name FROM release_artists ra
+                             JOIN artist_sort s ON s.artist_id = ra.artist_id
+                            WHERE ra.release_id IN ({",".join("?" * len(chunk))})
+                              AND (ra.role IS NULL OR ra.role = '')
+                            ORDER BY ra.release_id, ra.position DESC""",
+                        chunk,
+                    ).fetchall()
+                except sqlite3.OperationalError:  # no such table
+                    return {}
+                for rid, sort in rows:  # position descending: the first artist wins
+                    out[rid] = sort
+        return out
+
     def album_runouts(
         self, master_id: int | None, catno_keys: list[str], release_ids: list[int]
     ) -> list[tuple[int, str | None, str]]:
