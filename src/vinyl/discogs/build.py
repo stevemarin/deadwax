@@ -16,7 +16,7 @@ from pathlib import Path
 
 from tqdm import tqdm
 
-from . import schema
+from . import schema, signatures
 from .parse import PARSERS, iter_chunks, open_dump, parse_chunk
 
 # Load order doesn't matter for correctness (no FK enforcement); small first so
@@ -120,6 +120,9 @@ def build(
         t = time.time()
         con.executescript(schema.FTS)
         print(f"  done in {time.time() - t:,.0f}s")
+    if "releases" in kinds:
+        print("Learning runout signatures…", flush=True)
+        signatures.build(con)
 
     meta = {
         "dump_date": date,

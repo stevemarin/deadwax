@@ -157,7 +157,11 @@ def test_thin_serving_copy(db, tmp_path):
     con = sqlite3.connect(out)
     tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert {"releases", *KEEP} <= tables
-    assert not {"artists", "labels", "masters", "release_extraartists", "videos"} & tables
+    assert not {"artists", "labels", "masters", "videos"} & tables
+    # of the credits, only who cut / mastered it (runout signatures need them)
+    assert {"runout_marks", "runout_mark_tokens"} <= tables
+    roles = {r[0] for r in con.execute("SELECT role FROM release_extraartists")}
+    assert roles == {"Lacquer Cut By"}  # the fixture's 'Drums' credit is left out
     ids = {r[0] for r in con.execute("SELECT id FROM releases")}
     assert 4 not in ids and ids == {1, 2, 3, 5, 6, 7, 8}  # release 4 is CD-only
     assert counts["releases"] == 7

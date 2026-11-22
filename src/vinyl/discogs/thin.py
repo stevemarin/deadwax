@@ -9,9 +9,13 @@ copy deployed with it keeps:
   companies, genres and styles;
 - the full-text index, rebuilt over those releases.
 
-Left out: credits (release_extraartists, release_track_artists), release_artists,
-series, videos, and the artist / label / master tables. When a feature needs one of
-them, add it to KEEP (and its indexes come along) — the full DB still has it.
+- of the credits (release_extraartists), only lacquer cutting / mastering ones: they
+  say who cut a pressing, which runout signatures identify (signatures.py);
+- the runout signature tables (copied when the source has them, else learned here).
+
+Left out: other credits, release_track_artists, release_artists, series, videos, and
+the artist / label / master tables. When a feature needs one of them, add it to KEEP
+(and its indexes come along) — the full DB still has it.
 
     vinyl-data thin                     # current.sqlite -> serving_YYYYMMDD.sqlite
     make thin
@@ -24,7 +28,7 @@ import sqlite3
 import time
 from pathlib import Path
 
-from . import schema
+from . import schema, signatures
 
 # Child tables (keyed by release_id) the app reads: discogs_db.py, identify/match.py,
 # identify/pressings.py, identify/service.py.
@@ -82,19 +86,42 @@ def thin(src: Path, out: Path, log=print) -> dict[str, int]:
         ).rowcount
         con.commit()
         log(f"  {table:<17} {counts[table]:>12,}  ({time.time() - t:.0f}s)")
+    t = time.time()
+    con.execute(ddl["release_extraartists"])
+    counts["release_extraartists"] = con.execute(
+        "INSERT INTO release_extraartists SELECT c.* FROM src.release_extraartists c "
+        f"JOIN releases r ON r.id = c.release_id WHERE {signatures.engineer_role_sql('c.role')}"
+    ).rowcount
+    con.commit()
+    log(
+        f"  release_extraartists (cutting/mastering) {counts['release_extraartists']:>12,}  "
+        f"({time.time() - t:.0f}s)"
+    )
 
     t = time.time()
-    for stmt in _indexes_for({"releases", *KEEP}):
+    for stmt in _indexes_for({"releases", "release_extraartists", *KEEP}):
         con.execute(stmt)
     con.commit()
     log(f"  indexes                         ({time.time() - t:.0f}s)")
     t = time.time()
     con.executescript(schema.FTS)
     log(f"  full-text index                 ({time.time() - t:.0f}s)")
+    if all(t in ddl for t in signatures.TABLES):
+        con.executescript(signatures.DDL)
+        for table in signatures.TABLES:
+            counts[table] = con.execute(f"INSERT INTO {table} SELECT * FROM src.{table}").rowcount
+        con.commit()
+        log(f"  runout signatures copied       ({counts['runout_marks']:,} marks)")
+    else:
+        log("  runout signatures (source has none; learning them)")
+        counts.update(signatures.build(con, log=log))
     con.execute(
         "INSERT OR REPLACE INTO meta(key, value) VALUES ('serving_copy_of', ?), "
         "('serving_tables', ?)",
-        (src.resolve().name, ",".join(("releases", *KEEP))),
+        (
+            src.resolve().name,
+            ",".join(("releases", "release_extraartists", *KEEP, *signatures.TABLES)),
+        ),
     )
     con.commit()
     con.execute("DETACH DATABASE src")

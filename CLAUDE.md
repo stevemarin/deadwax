@@ -44,7 +44,12 @@ Use the Makefile (`make help` lists everything):
 - `make thin` — serving copy of the Discogs DB for deployment (`discogs/thin.py`): vinyl
   releases and only the tables the app reads → `data/db/serving.sqlite`. Point the app at
   it with `VINYL_DISCOGS`. The full DB stays the source of truth; a feature that needs a
-  dropped table adds it to `thin.KEEP`.
+  dropped table adds it to `thin.KEEP`. Of the credits it keeps only cutting/mastering
+  ones (`release_extraartists`), for runout signatures.
+- `make signatures` — (re)learn runout signatures into `current.sqlite` without a rebuild
+  (`discogs/signatures.py`; `build` does it too, `thin` copies them): `runout_marks`
+  (engineers, mastering houses, plants, with era and genres) and `runout_mark_tokens`
+  (their runout tokens and as-written credit names).
 
 ## Rules (don't undo without asking — reasons in docs/decisions.md)
 

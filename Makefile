@@ -33,7 +33,7 @@ KINDS_ARG   := $(if $(KINDS),--kinds $(KINDS))
 WORKERS_ARG := $(if $(WORKERS),--workers $(WORKERS))
 
 .PHONY: help install web-install test test-pg test-fast fmt check list \
-        download download-releases build build-no-fts sample update thin stats \
+        download download-releases build build-no-fts sample update signatures thin stats \
         api web dev web-build serve \
         start stop stop-all status logs \
         clean clean-partial clean-db clean-dumps distclean pg-up pg-down pg-psql pg-migrate
@@ -94,6 +94,9 @@ sample: ## Quick partial build: first LIMIT records/file -> data/db/sample.sqlit
 
 update: ## Download + build latest month (the monthly refresh)
 	$(CLI) update $(DATE_ARG) $(WORKERS_ARG)
+
+signatures: ## (Re)learn runout signatures into current.sqlite, no rebuild (~15 min on full DB)
+	$(CLI) signatures
 
 thin: ## Serving copy of current.sqlite (vinyl, app tables only) -> data/db/serving.sqlite
 	$(CLI) thin

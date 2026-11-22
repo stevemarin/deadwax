@@ -4,6 +4,7 @@ vinyl-data list                      # dumps available this year
 vinyl-data download [--date D]       # fetch + verify (default: latest)
 vinyl-data build [--date D]          # parse into data/db/discogs_D.sqlite
 vinyl-data update                    # download + build latest, repoint current
+vinyl-data signatures [DB]           # (re)learn runout signatures into DB (default current)
 vinyl-data stats [DB]
 """
 
@@ -85,6 +86,16 @@ def cmd_thin(args) -> None:
         print(f"{link} -> {out.name}")
 
 
+def cmd_signatures(args) -> None:
+    """Runout signatures into an existing DB, without a rebuild (signatures.py)."""
+    from .signatures import build as build_signatures
+
+    print(f"Learning runout signatures in {args.db.resolve().name}")
+    con = sqlite3.connect(args.db)
+    build_signatures(con)
+    con.close()
+
+
 def cmd_stats(args) -> None:
     con = sqlite3.connect(f"file:{args.db}?mode=ro", uri=True)
     for k, v in con.execute("SELECT key, value FROM meta ORDER BY key"):
@@ -119,6 +130,10 @@ def main(argv: list[str] | None = None) -> None:
     s.add_argument("--src", type=Path, default=CURRENT)
     s.add_argument("--out", type=Path)
     s.set_defaults(fn=cmd_thin)
+
+    s = sub.add_parser("signatures", help="learn runout signatures into a DB (no rebuild)")
+    s.add_argument("db", nargs="?", type=Path, default=CURRENT)
+    s.set_defaults(fn=cmd_signatures)
 
     s = sub.add_parser("stats")
     s.add_argument("db", nargs="?", type=Path, default=CURRENT)

@@ -76,6 +76,15 @@ reasons. When a decision changes, add a dated entry here rather than rewriting t
   drop or transpose characters, reorder parts and leave things out; Discogs entries are
   just as uneven. The exception is short suffixes: '-1' vs '-2' is a different pressing,
   not a typo, so no edits are tolerated there.
+- **Runout signatures from the dump** (2026-11-21). "Better runout models" un-tabled as
+  data, not photos: research (`docs/research-runouts-2026-11-21.md`) found no usable
+  source beyond Discogs, but the dump's credits and companies already say who cut and
+  pressed a record, and their runouts show the marks (RL, KPG, TML, T1, MR △). Learned at
+  build time into `runout_marks` / `runout_mark_tokens` (`discogs/signatures.py`); the
+  serving copy now keeps cutting/mastering credits. Matching doesn't use them yet: next
+  are token roles (side letter, suffix, engineer, plant…) and scoring through credits.
+  Measured on the dump: A/B, M/S, X/Y "confusions" are side letters and mono/stereo
+  prefixes, not misreadings, so folding B→8 and S→5 can merge real differences.
 
 ## Photos
 
