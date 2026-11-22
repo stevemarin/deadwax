@@ -21,9 +21,14 @@ from __future__ import annotations
 import itertools
 import re
 from collections import defaultdict
+from collections.abc import Mapping, Sequence
 from difflib import SequenceMatcher
+from typing import TYPE_CHECKING
 
 from vinyl.discogs import normalize as N
+
+if TYPE_CHECKING:
+    from .marks import Mark
 
 SIDES = "ABCDEF"
 
@@ -66,10 +71,29 @@ def _osa(a: str, b: str) -> int:
     return prev[-1]
 
 
+def _code_letter_changed(a: str, b: str) -> bool:
+    """Tokens mixing letters and digits that differ in one letter of a 1–2 letter run:
+    '5129A'/'5129B' (side), '01A1'/'01B1' (side), '681459CP'/'681459CT' (Pitman vs Terre
+    Haute). That's a different code, not a typo; on the dump these one-letter
+    differences are almost all side, lacquer or plant letters."""
+    if len(a) != len(b) or a.isalpha() or a.isdigit():
+        return False
+    diff = [i for i in range(len(a)) if a[i] != b[i]]
+    if len(diff) != 1 or not (a[diff[0]].isalpha() and b[diff[0]].isalpha()):
+        return False
+    lo = hi = diff[0]
+    while lo > 0 and a[lo - 1].isalpha():
+        lo -= 1
+    while hi < len(a) - 1 and a[hi + 1].isalpha():
+        hi += 1
+    return hi - lo + 1 <= 2
+
+
 def tok_sim(a: str, b: str) -> float:
     """How well two runout tokens agree, 0..1. Short tokens (lacquer suffixes like
     '1' vs '2') must match exactly or as a prefix: one edit there is a different
-    pressing, not a typo."""
+    pressing, not a typo. So must a code letter inside a longer token ('5129A' vs
+    '5129B'), unless the two are look-alikes."""
     if a == b:
         return 1.0
     if not (a.isalnum() and b.isalnum()):
@@ -77,6 +101,8 @@ def tok_sim(a: str, b: str) -> float:
     fa, fb = N.runout_fuzzy(a), N.runout_fuzzy(b)
     if fa == fb:
         return 0.95
+    if _code_letter_changed(a, b):
+        return 0.0
     short, long_ = sorted((len(fa), len(fb)))
     if short >= 2 and (fa.startswith(fb) or fb.startswith(fa)):
         return 0.85  # partial read: 'PIT' ~ 'PITMAN', '3135' ~ '31350'
@@ -90,16 +116,73 @@ def _compact(text: str) -> str:
     return N.runout_fuzzy(N.runout_key(text.replace("?", "")) or "")
 
 
+def _number_at(toks: list[str]) -> int | None:
+    """Index of the matrix number: the first token with 3+ digits."""
+    return next((i for i, t in enumerate(toks) if sum(c.isdigit() for c in t) >= 3), None)
+
+
+_NOT_PREFIX = {"SIDE", "RUNOUT", "MATRIX", "LABEL"}
+_DIGIT_LIKE = set("OQILSBZG")
+
+
+def _prefix_at(toks: list[str]) -> tuple[int | None, str]:
+    """(index of the prefix token or None, the prefix): the letters a matrix number starts
+    with, run together ('AL31350' -> 'AL') or the letters token just before it ('YEX 749',
+    'ST-A-12345' -> 'A'). They say mono or stereo (XEX/YEX), which side (AL/BL) or which
+    series, so two different prefixes are different matrices."""
+    num = _number_at(toks)
+    if num is None:
+        return None, ""
+    lead = re.match(r"[A-Z]+", toks[num])
+    # 'S5297' / 'O42207': letters that all look like digits, then digits, are a misread
+    # number, not a prefix
+    if lead and not (set(lead.group()) <= _DIGIT_LIKE and toks[num][lead.end() :].isdigit()):
+        return None, lead.group()
+    after_label = num > 1 and toks[num - 2] in _NOT_PREFIX  # 'Side A 31350': A is the side
+    if num > 0 and toks[num - 1].isalpha() and toks[num - 1] not in _NOT_PREFIX and not after_label:
+        return num - 1, toks[num - 1]
+    return None, ""
+
+
+def matrix_prefix(text: str) -> str:
+    """The matrix number's letter prefix ('' when there isn't one), see `_prefix_at`."""
+    return _prefix_at(tokens(text))[1]
+
+
+def prefixes_conflict(a: str, b: str) -> bool:
+    """Two readings whose matrix prefixes differ beyond look-alikes, partial reads and
+    typos: 'YEX' vs 'XEX' (stereo / mono) and 'AL' vs 'BL' (sides) yes; 'AL' vs 'AI',
+    'YEX' vs 'EX', 'AMLH' vs 'AMH' / 'MALH', or a missing prefix no. Prefixes of 3+ letters
+    are words people mistype like any other; only their leading letter is structural
+    (EMI's XEX/YEX), as on the dump."""
+    if not a or not b:
+        return False
+    fa, fb = N.runout_fuzzy(a, short_codes=False), N.runout_fuzzy(b, short_codes=False)
+    if fa.startswith(fb) or fb.startswith(fa) or fa.endswith(fb) or fb.endswith(fa):
+        return False
+    if min(len(fa), len(fb)) >= 3:
+        return len(fa) == len(fb) and fa[1:] == fb[1:]
+    return True
+
+
 def reading_sim(read: str, known: str) -> float:
     """A reading against one Discogs runout string, 0..1: order-independent token
     agreement, or compact-string agreement when tokens were split or run together
-    ('YEX749' vs 'YEX 749')."""
+    ('YEX749' vs 'YEX 749'). Different matrix prefixes ('YEX 749' vs 'XEX 749', stereo
+    vs mono; 'AL' vs 'BL', side 1 vs 2) are different matrices: at most 0.5."""
     r, k = tokens(read), tokens(known)
     if not r or not k:
         return 0.0
+    (r_at, r_pre), (_, k_pre) = _prefix_at(r), _prefix_at(k)
+    conflict = prefixes_conflict(r_pre, k_pre)
     weights = [min(len(t), 6) if t.isalnum() else 2 for t in r]
-    tok = sum(w * max(tok_sim(t, x) for x in k) for t, w in zip(r, weights)) / sum(weights)
+    sims = [
+        0.0 if conflict and i == r_at else max(tok_sim(t, x) for x in k) for i, t in enumerate(r)
+    ]
+    tok = sum(w * s for s, w in zip(sims, weights)) / sum(weights)
     rc, kc = _compact(read), _compact(known)
+    if conflict:
+        return min(tok, 0.5)  # another matrix (side, mono/stereo) that shares the number
     if not rc or not kc:
         comp = 0.0
     elif rc == kc:
@@ -188,7 +271,9 @@ def prefix_variants(prefix: str, cap: int = 48) -> list[str]:
         return "".join(chars)
 
     out = [swap(((i, a),)) for i, alts in spots for a in alts]
-    out += [prefix[:i] + prefix[i + 1] + prefix[i] + prefix[i + 2 :] for i in range(len(prefix) - 1)]
+    out += [
+        prefix[:i] + prefix[i + 1] + prefix[i] + prefix[i + 2 :] for i in range(len(prefix) - 1)
+    ]
     if len(prefix) >= 7:
         out += [prefix[:i] + prefix[i + 1 :] for i in range(len(prefix))]
     for (i, ai), (j, aj) in itertools.combinations(spots, 2):
@@ -239,3 +324,47 @@ def suggest(
     ]
     out.sort(key=lambda s: (-s["score"], -s["pressings"], s["value"]))
     return out[:n]
+
+
+# -- roles ---------------------------------------------------------------------------
+
+ROLES = ("matrix", "suffix", "engineer", "studio", "plant", "symbol", "word", "code")
+
+
+def _short_code(t: str) -> bool:
+    """A lacquer / stamper / side code: '1', '2C', '1A', 'A1', 'B'."""
+    return len(t) <= 3 and t.isalnum() and (any(c.isdigit() for c in t) or len(t) == 1)
+
+
+def roles(text: str, marks: Mapping[str, Sequence[Mark]] | None = None) -> list[tuple[str, str]]:
+    """(token, role) for one runout string. A runout isn't a bag of tokens: there's the
+    matrix number with its letter prefix ('YEX 749'), the lacquer / side suffixes right
+    after it ('-2', '1A'), and marks anywhere: an engineer's ('RL', 'KPG'), a mastering
+    house's (STERLING), a plant's ('T1', 'MR'). `marks` (from `marks.lookup`) says which
+    tokens are someone's mark; without it they're 'word' / 'code'. Position wins over the
+    mark table: a code right after the matrix number is its suffix."""
+    marks = marks or {}
+    toks = tokens(text)
+    num = _number_at(toks)
+    pre_at, _ = _prefix_at(toks)
+    out: list[tuple[str, str]] = []
+    in_suffix = num is not None
+    for i, t in enumerate(toks):
+        if i == num or i == pre_at:
+            role = "matrix"
+        elif num is not None and i > num and in_suffix and _short_code(t) and t not in marks:
+            role = "suffix"
+        elif num is not None and i == num + 1 and _short_code(t):
+            role = "suffix"  # '1A' right after the number, even if some plant uses it
+        elif t in marks:
+            role = marks[t][0].role
+        elif not t.isalnum():
+            role = "symbol"
+        elif t.isalpha():
+            role = "word"
+        else:
+            role = "code"
+        if num is not None and i > num and role != "suffix":
+            in_suffix = False
+        out.append((t, role))
+    return out

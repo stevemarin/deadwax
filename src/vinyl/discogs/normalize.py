@@ -74,12 +74,20 @@ def runout_tokens(value: str) -> list[str]:
 _CONFUSABLE = str.maketrans(
     {"O": "0", "Q": "0", "I": "1", "L": "1", "S": "5", "B": "8", "Z": "2", "G": "6"}
 )
+# Short tokens are codes (lacquer suffix, side letter, plant mark), where S/5, B/8, Z/2 and
+# G/6 are different marks, not misreadings: Santa Maria 'S' vs Southern Plastics '5',
+# '1B' vs '18'. Only O/0 and I/L/1 are common misreadings there (T1/TI, AI for AL):
+# measured on the dump, docs/research-runouts-2026-11-21.md.
+_CONFUSABLE_SHORT = str.maketrans({"O": "0", "Q": "0", "I": "1", "L": "1"})
 
 
-def runout_fuzzy(token: str) -> str:
+def runout_fuzzy(token: str, *, short_codes: bool = True) -> str:
     """A runout token (from runout_tokens) with look-alike characters folded together:
-    'Y3X 749' readings like 'YEX 7A9' still differ, but 'O'/'0', 'I'/'1', 'S'/'5'... don't."""
-    return token.translate(_CONFUSABLE)
+    'Y3X 749' readings like 'YEX 7A9' still differ, but 'O'/'0', 'I'/'1', 'S'/'5'... don't.
+    Tokens of 1–2 characters fold only O/0 and I/L/1, unless `short_codes` is off (for
+    text that isn't a code, like a matrix prefix compared with a longer one)."""
+    short = short_codes and len(token) <= 2
+    return token.translate(_CONFUSABLE_SHORT if short else _CONFUSABLE)
 
 
 def identifier_key(id_type: str | None, value: str | None) -> str | None:

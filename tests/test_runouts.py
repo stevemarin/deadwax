@@ -119,3 +119,105 @@ def test_unknowns_stay_in_every_option():
     ]
     q = P.next_question(cands, [1, 2, 3])
     assert {o["label"]: o["release_ids"] for o in q["options"]} == {"UK": [1, 3], "US": [2, 3]}
+
+
+def test_code_letters_are_not_typos():
+    """One letter of a 1–2 letter code inside a token is a different side / plant, not a
+    typo: measured on the dump, these are almost all real differences."""
+    assert R.tok_sim("5129A", "5129B") == 0.0  # side
+    assert R.tok_sim("01A1", "01B1") == 0.0
+    assert R.tok_sim("681459CP", "681459CT") == 0.0  # Pitman vs Terre Haute
+    assert R.tok_sim("31350", "31530") > 0.75  # transposed digits are still a typo
+    assert R.tok_sim("5129A", "5129") == 0.85  # a partial read, not a contradiction
+    assert R.tok_sim("STERLING", "STERLINC") > 0.8  # words keep their tolerance
+
+
+def test_short_codes_fold_only_common_misreadings():
+    assert R.tok_sim("T1", "TI") == 0.95  # the same Terre Haute mark, written both ways
+    assert R.tok_sim("AL", "AI") == 0.95
+    assert R.tok_sim("S", "5") == 0.0  # Santa Maria vs Southern Plastics
+    assert R.tok_sim("1B", "18") == 0.0
+    assert R.tok_sim("STERL1NG", "5TERLING") == 0.95  # longer tokens fold everything
+
+
+def test_matrix_prefixes_mono_stereo_and_sides():
+    assert R.matrix_prefix("YEX 749-2") == "YEX"
+    assert R.matrix_prefix("AL31350-1A") == "AL"
+    assert R.matrix_prefix("ST-A-701234 PR") == "A"
+    assert R.matrix_prefix("Side A 31350") == "" and R.matrix_prefix("STERLING") == ""
+    assert R.prefixes_conflict("YEX", "XEX") and R.prefixes_conflict("AL", "BL")
+    assert not R.prefixes_conflict("AL", "AI") and not R.prefixes_conflict("YEX", "EX")
+    # typos in a longer prefix are typos (measured: treating them as conflicts lost pressings)
+    assert not R.prefixes_conflict("AMLH", "AMH") and not R.prefixes_conflict("SHAKA", "HSAKA")
+    assert not R.prefixes_conflict("XSM", "SM") and not R.prefixes_conflict("DOC", "D")
+    assert R.matrix_prefix("F S5297 45") == "F"  # S5297 is a misread 55297
+    assert R.matrix_prefix("DMV-O42207") == "DMV"
+    stereo = R.reading_sim("YEX 749-2", "YEX 749-2")
+    mono = R.reading_sim("YEX 749-2", "XEX 749-2")
+    assert stereo == 1.0 and mono < 0.75
+    assert R.reading_sim("AL 31350-1A", "BL 31350-1A") < 0.75  # side 2's runout
+    assert R.reading_sim("31350-1A", "AL 31350-1A") > 0.85  # prefix not typed: fine
+
+
+def test_roles():
+    from vinyl.identify.marks import Mark
+
+    def mark(tok, role):
+        return [Mark(tok, "x", role, "", 0.5, 100, None, None)]
+
+    marks = {"T1": mark("T1", "plant"), "RL": mark("RL", "engineer")}
+    marks["STERLING"] = mark("STERLING", "studio")
+    assert R.roles("AL 31350-1A T1 STERLING △", marks) == [
+        ("AL", "matrix"),
+        ("31350", "matrix"),
+        ("1A", "suffix"),
+        ("T1", "plant"),
+        ("STERLING", "studio"),
+        ("△", "symbol"),
+    ]
+    assert R.roles("RL YEX 749-2 A", marks) == [
+        ("RL", "engineer"),
+        ("YEX", "matrix"),
+        ("749", "matrix"),
+        ("2", "suffix"),
+        ("A", "suffix"),
+    ]
+    # right after the number, a code is the suffix even if a plant uses it; no marks known
+    assert R.roles("XSM 12345 T1 PORKY", marks)[2] == ("T1", "suffix")
+    assert R.roles("XSM 12345 T1 PORKY")[3] == ("PORKY", "word")
+
+
+def test_marks_lookup():
+    import sqlite3
+
+    from vinyl.discogs import signatures
+    from vinyl.identify import marks as M
+
+    con = sqlite3.connect(":memory:")
+    assert M.lookup(con, ["RL"]) == {}  # a DB built before signatures
+    con.executescript(signatures.DDL)
+    con.executemany(
+        "INSERT INTO runout_marks(id, kind, ref_id, name, role, releases, with_runouts, "
+        "year_lo, year_hi) VALUES (?,?,?,?,?,?,?,?,?)",
+        [
+            (1, "engineer", 10, "Bob Ludwig", "Mastered By", 19000, 15000, 1974, 2018),
+            (2, "engineer", 11, "RL (8)", "Lacquer Cut By", 40, 30, 1990, 1995),
+            (3, "company", 12, "Columbia, Terre Haute", "Pressed By", 31000, 30000, 1965, 1980),
+            (4, "company", 13, "Optimal Media", "Pressed By", 28000, 27000, 2010, 2024),
+        ],
+    )
+    con.executemany(
+        "INSERT INTO runout_mark_tokens VALUES (?,?,?,?,?,?)",
+        [
+            (1, "RL", "runout", 0.31, 125.0, 4700),
+            (1, "RL", "anv", 0.23, None, 2000),
+            (2, "RL", "runout", 0.9, 300.0, 27),
+            (3, "T1", "runout", 0.31, 40.0, 9300),
+            (4, "A1", "runout", 0.89, 18.5, 24000),  # everywhere: not a mark
+        ],
+    )
+    out = M.lookup(con, ["RL", "T1", "A1", "YEX"])
+    assert set(out) == {"RL", "T1"}
+    assert [m.name for m in out["RL"]] == ["Bob Ludwig", "RL (8)"]
+    assert out["RL"][0].role == "engineer" and out["RL"][0].year_lo == 1974
+    assert out["T1"][0].role == "plant"

@@ -54,3 +54,10 @@ def test_parse_year():
 def test_fold_and_suffix():
     assert N.fold("Östermalm") == "OSTERMALM"
     assert N.strip_discogs_suffix("Antidote (4)") == "Antidote"
+
+
+def test_runout_fuzzy_short_codes():
+    assert N.runout_fuzzy("STERLING") == "5TER11N6"
+    assert N.runout_fuzzy("S") == "S" and N.runout_fuzzy("1B") == "1B"  # codes: S≠5, B≠8
+    assert N.runout_fuzzy("TI") == "T1" and N.runout_fuzzy("O") == "0"
+    assert N.runout_fuzzy("SM", short_codes=False) == "5M"

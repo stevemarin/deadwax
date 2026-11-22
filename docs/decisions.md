@@ -85,6 +85,19 @@ reasons. When a decision changes, add a dated entry here rather than rewriting t
   are token roles (side letter, suffix, engineer, plant…) and scoring through credits.
   Measured on the dump: A/B, M/S, X/Y "confusions" are side letters and mono/stereo
   prefixes, not misreadings, so folding B→8 and S→5 can merge real differences.
+- **Codes aren't typos** (2026-11-21, step 2). Measured where one-letter differences
+  between runouts of the same album sit: nearly all are side, lacquer or plant letters.
+  So: 1–2 char codes fold only O/0 and I/L/1 (S/5 there is Santa Maria vs Southern
+  Plastics); a changed letter of a 1–2 letter run inside a token ('5129A'/'5129B',
+  '681459CP'/'CT') is a different code; different matrix prefixes are different
+  matrices (≤ 0.5), but only on the leading letter for prefixes of 3+ letters. A first
+  version that treated any prefix change as structural lost pressings to typos inside
+  the prefix ('AMLH' typed 'AMH'), so it was narrowed. Checked old vs new on 711 real
+  albums (each pressing's own side-A runout scored against every pressing of its
+  album): clean top-1 0.635 → 0.636, with one typo 0.646 → 0.647 and wrong-pressing-wins
+  1.2% → 1.1%. Small on that test, which mostly exercises easy cases; the target cases
+  (side, plant, mono/stereo letters) are a small share of any album. `runouts.roles`
+  and `marks.lookup` label tokens for step 3 but don't score yet.
 
 ## Photos
 

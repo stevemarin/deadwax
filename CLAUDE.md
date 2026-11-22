@@ -87,11 +87,15 @@ Use the Makefile (`make help` lists everything):
 - **Runouts are typed, not photographed**: `items.runouts_json` ([{side, text}]), entered
   with a symbol/stamp palette (`RunoutEntry`), joined to `Evidence.runouts` as (side,
   text). **Assume they're noisy** (`runouts.py`): look-alikes fold
-  (`normalize.runout_fuzzy`), one edit per token tolerated but not on 1–2 char suffixes
-  ('-1' vs '-2' is a different pressing), order ignored, sides scored separately, an entry
-  with only the base matrix keeps partial credit. Retrieval tries the longest matrix
-  prefix first, then look-alike / transposed variants. `/runout-suggestions` offers the
-  album's known runouts while typing. Old runout photos still display.
+  (`normalize.runout_fuzzy`; 1–2 char codes fold only O/0 and I/L/1), one edit per token
+  tolerated but not on 1–2 char suffixes ('-1' vs '-2' is a different pressing) nor on a
+  code letter inside a token ('5129A' vs '5129B'); different matrix prefixes (XEX/YEX
+  mono/stereo, AL/BL sides) are different matrices; order ignored, sides scored
+  separately, an entry with only the base matrix keeps partial credit. Retrieval tries
+  the longest matrix prefix first, then look-alike / transposed variants.
+  `/runout-suggestions` offers the album's known runouts while typing. Old runout photos
+  still display. `runouts.roles` labels tokens (matrix, suffix, engineer, studio, plant,
+  …) using `marks.lookup` (the build's signature tables).
 - **Questions come from the Discogs data, never the model** (`pressings.py`). `groups`
   folds entries with the same catno + runouts and says what differs — they're incomplete
   entries, not duplicates: never delete them. `next_question` picks the visible attribute
