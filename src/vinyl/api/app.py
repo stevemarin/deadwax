@@ -79,6 +79,7 @@ PHOTO_NAME = re.compile(r"^[A-Za-z0-9]+(_thumb|_crop)?\.jpg$")
 
 class Answer(BaseModel):
     option: int | None = None  # index into the open question's options; None = can't tell
+    undo: bool = False  # take back the last answer instead
 
 
 CaptureMode = Literal["quick", "full"]
@@ -130,6 +131,13 @@ class GroupItems(BaseModel):
     # record (same order as `boxes`; null = no back for that one).
     back_group: str | None = None
     back_boxes: list[Box | None] | None = Field(None, max_length=MAX_GROUP_RECORDS)
+    # The records out of their sleeves, laid out like the covers: a photo of their side A
+    # labels and one of side B (flipped in place), a box per record in the same order
+    # (null = no label for that one; paired by position on the phone).
+    label_group: str | None = None
+    label_boxes: list[Box | None] | None = Field(None, max_length=MAX_GROUP_RECORDS)
+    label_b_group: str | None = None
+    label_b_boxes: list[Box | None] | None = Field(None, max_length=MAX_GROUP_RECORDS)
     # Read the new records' cut-outs with Claude, all in one request (in the background).
     read: bool = False
 
@@ -906,17 +914,23 @@ def create_app(
 
     @app.post("/api/groups/{gid}/items", status_code=201)
     async def items_from_group(gid: str, body: GroupItems, user: CurrentUser):
-        """One new record per box, each with its cut-out as the cover (or label)
-        photo. Quick capture mode: add a label and runouts next."""
+        """One new record per box, each with its cut-outs: front (or label), back, and
+        the side A / B labels when those were photographed. With read=true they're all
+        read in one request for the batch."""
         group_meta(gid, user)
         if body.read:
             require_ai_consent(user)
         full, _, _ = group_files(gid)
-        back_full = None
-        if body.back_group:
-            group_meta(body.back_group, user)
-            back_full = group_files(body.back_group)[0]
-        backs = list(body.back_boxes or [])
+
+        def other(g: str | None, boxes: list | None) -> tuple[Path | None, list]:
+            if not g:
+                return None, []
+            group_meta(g, user)
+            return group_files(g)[0], list(boxes or [])
+
+        back_full, backs = other(body.back_group, body.back_boxes)
+        label_full, labels = other(body.label_group, body.label_boxes)
+        label_b_full, labels_b = other(body.label_b_group, body.label_b_boxes)
 
         async def cut(src: Path, item_id: str, box: dict, role: str) -> None:
             photo_id = uuid.uuid4().hex[:12]
@@ -937,6 +951,15 @@ def create_app(
             if back_full is not None and bb is not None:
                 # records out of their sleeves, flipped: the other side's label
                 await cut(back_full, item["id"], bb, "label_b" if label else "back")
+            if not label:  # a sleeve: its record's labels, from the label photos
+                for src, boxes, role in (
+                    (label_full, labels, "label_a"),
+                    (label_b_full, labels_b, "label_b"),
+                ):
+                    lb = boxes[n] if n < len(boxes) else None
+                    nb = normalize_box(lb.model_dump()) if lb is not None else None
+                    if src is not None and nb is not None:
+                        await cut(src, item["id"], nb, role)
             created.append(item["id"])
         if body.read and created:
             queue_read_batch(created)
@@ -992,23 +1015,45 @@ def create_app(
 
     @app.post("/api/items/{item_id}/answer")
     def answer_question(item_id: str, answer: Answer, user: CurrentUser):
-        """Answer the open question about the record in hand. Questions come from the
-        Discogs data, so answering just narrows the candidates: no Claude call."""
+        """Answer the open question about the record in hand (or undo the last answer).
+        Questions come from the Discogs data, so answering just narrows the candidates:
+        no Claude call. A runout picked from the options is saved on the record like one
+        you typed; undoing takes it back off."""
         item = item_or_404(item_id, user)
         result = item.get("identify") or {}
         state = result.get("narrow")
+        cands = result.get("candidates") or []
+        typed = list(item.get("runouts") or [])
+        if answer.undo:
+            if not state or not state.get("answers"):
+                raise HTTPException(409, "nothing to undo")
+            taken_back = state["answers"][-1].get("runout")
+            if taken_back in typed:
+                typed.remove(taken_back)
+                store.update_item(
+                    item_id, runouts_json=json.dumps(typed, ensure_ascii=False) or None
+                )
+            result["narrow"] = pressings.undo(cands, state, readings_of({**item, "runouts": typed}))
+            store.save_identify(item_id, result)
+            return store.get_item(item_id)
         if not state or not state.get("question"):
             raise HTTPException(409, "no open question")
         if answer.option is not None and not 0 <= answer.option < len(state["question"]["options"]):
             raise HTTPException(422, "bad option")
-        result["narrow"] = pressings.answer(
-            result.get("candidates") or [], state, answer.option, readings_of(item)
-        )
+        result["narrow"] = pressings.answer(cands, state, answer.option, readings_of(item))
+        picked = result["narrow"]["answers"][-1].get("runout")
+        if picked and picked not in typed:
+            # the runout you picked documents the record, like one you typed
+            store.update_item(
+                item_id, runouts_json=json.dumps([*typed, picked], ensure_ascii=False)
+            )
         store.save_identify(item_id, result)
         return store.get_item(item_id)
 
     @app.get("/api/items/{item_id}/runout-suggestions")
-    def runout_suggestions(item_id: str, user: CurrentUser, text: str = "", side: str | None = None):
+    def runout_suggestions(
+        item_id: str, user: CurrentUser, text: str = "", side: str | None = None
+    ):
         """Known Discogs runouts closest to what's being typed, among the pressings of
         the album the covers were matched to. ready=false until the record has been
         matched (the covers are still being read, or nothing was found)."""

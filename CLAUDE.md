@@ -106,14 +106,19 @@ Use the Makefile (`make help` lists everything):
 - **Questions come from the Discogs data, never the model** (`pressings.py`). `groups`
   folds entries with the same catno + runouts and says what differs — they're incomplete
   entries, not duplicates: never delete them. `next_question` picks the visible attribute
-  that best splits the contenders; entries that don't record an attribute stay in every
-  option. `/answer` narrows locally; "can't tell" moves on.
+  that best splits the contenders, **runout questions first** (`matrix:`, `mark:`,
+  `stamp:`: pick what's etched instead of typing it), with "none of these" and a hint;
+  entries that don't record an attribute stay in every option. At most
+  `MAX_QUESTIONS` (3). `/answer` narrows locally; "can't tell" moves on; `{undo: true}`
+  takes the last answer back. A picked matrix runout is saved on the item like a typed
+  one.
 - Results carry a **funnel** (`match.funnel`): "Showing best X of N pressings …".
 
 ### Claude
 
 - **Claude reads photos once; matching never calls it.** Box detection on the fronts
-  photo, then ONE request reading every new record's front and back cut-outs
+  photo (and the labels photo), then ONE request reading every new record's front, back
+  and label cut-outs
   (`extract.extract_many`, ≤10 records per request, cost shared in `api_calls`). The
   reading is stored on the item (`identify.extraction`, `_read.photo_ids`).
   `service.identify` is local (barcodes, the stored reading and typed runouts go to
@@ -145,11 +150,14 @@ Use the Makefile (`make help` lists everything):
   per record) suggests a box per sleeve/label; the user fixes boxes; each box becomes a
   quick-mode draft with its cut-out as `front` (or `label_a`). The backs photo reuses the
   boxes (`back_group`/`back_boxes` → `back` or `label_b`). Originals in `photos/_groups/`.
-- **One way to add records** (`/add`, pages/Scan.tsx): fronts photo → boxes → backs photo
-  → records created and read in one background request → per record: label (when the
-  covers weren't enough), other sides, inner sleeve / gatefold / fold-out, typed runouts
-  → queue uploads → local identify. `/items/:id/capture` only edits a record's photos.
-  The record page's search takes a pasted Discogs release link too.
+- **One way to add records** (`/add`, pages/Scan.tsx), the same for 1 record or many:
+  fronts photo → boxes → backs photo → optionally the discs laid out where the covers
+  were: side A labels photo (detected, paired with records by position, `pairing.ts`)
+  and side B (flipped in place, same boxes) → records created with all cut-outs and read
+  in one background request → per record: anything missing, extras, optional typed
+  runouts → queue uploads → local identify. A hint from the measured label size says what
+  small labels lose; there's no maximum. `/items/:id/capture` only edits a record's
+  photos. The record page's search takes a pasted Discogs release link too.
 - **Capture modes**: quick and full; batch scan is quick. Records queue in IndexedDB; the
   server identifies in the background (`?background=true`, thread pool, `identify_state`
   on the item; queued/running jobs resume on restart).

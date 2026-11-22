@@ -230,16 +230,16 @@ def _attrs(cands: list[dict], skip: set[str], readings: list) -> list[tuple[str,
     # runouts don't list them
     typed = {t for _, text in readings for t in R.tokens(text)}
     for role, prompt in _MARK_QUESTIONS.items():
-        vals = {
+        marked: Values = {
             c["id"]: {_mark_label(m) for m in c.get("marks") or [] if m["role"] == role} or None
             for c in cands
         }
-        shown = {
+        mark_tokens = {
             t for c in cands for m in c.get("marks") or [] if m["role"] == role for t in m["tokens"]
         }
-        if any(R.tok_sim(t, x) >= 0.85 for t in shown for x in typed):
+        if any(R.tok_sim(t, x) >= 0.85 for t in mark_tokens for x in typed):
             continue  # you typed one of them: it's been scored
-        attrs.append((f"mark:{role}", prompt, vals))
+        attrs.append((f"mark:{role}", prompt, marked))
 
     # stamps and symbols: words / marks some entries list and other detailed ones don't
     per = {
@@ -307,6 +307,17 @@ def _options(values: Values, order: list[int]) -> list[dict] | None:
     return opts
 
 
+# Runout questions come first: with the labels photographed, they're what's left to tell
+# pressings apart, and picking a runout from a few known ones is easier than typing it.
+RUNOUT_KEYS = ("matrix:", "mark:", "stamp:")
+NONE_OF_THESE = "None of these"
+RUNOUT_HINT = (
+    "The runout is the smooth band between the last track and the label: tilt the record "
+    "under a light to read it."
+)
+MAX_QUESTIONS = 3  # then pick from what's left
+
+
 def _cost(opts: list[dict]) -> float:
     """Expected candidates left after answering (options weighted by their size)."""
     sizes = [len(o["release_ids"]) for o in opts]
@@ -326,7 +337,7 @@ def next_question(
     pool = [c for c in cands if c["id"] in keep]
     if len(pool) < 2:
         return None
-    best: tuple[float, int, dict] | None = None
+    best: dict[bool, tuple[float, int, dict]] = {}  # runout question or not -> best one
     for rank, (key, text, values) in enumerate(_attrs(pool, set(skip), readings or [])):
         opts = _options(values, ids)
         if not opts:
@@ -338,10 +349,18 @@ def next_question(
             opts.sort(key=lambda o: o["label"] != "yes")
             for o in opts:
                 o["label"] = o["label"].capitalize()
-        q = {"key": key, "text": text, "options": opts}
-        if best is None or (cost, rank) < (best[0], best[1]):
-            best = (cost, rank, q)
-    return best[2] if best else None
+        q: dict = {"key": key, "text": text, "options": opts}
+        runout = key.startswith(RUNOUT_KEYS)
+        if runout:
+            q["hint"] = RUNOUT_HINT
+            if not key.startswith("stamp:"):
+                # the record may be an entry that doesn't record this, or not in Discogs
+                unknown = [i for i in ids if not values.get(i)]
+                opts.append({"label": NONE_OF_THESE, "release_ids": unknown or list(ids)})
+        if runout not in best or (cost, rank) < best[runout][:2]:
+            best[runout] = (cost, rank, q)
+    pick = best.get(True) or best.get(False)
+    return pick[2] if pick else None
 
 
 def known_from(evidence) -> set[str]:
@@ -367,7 +386,11 @@ def start(
 def advance(cands: list[dict], state: dict, readings: list) -> dict:
     """Set the next question, or the choice when what's left can't (or needn't) be split."""
     ids = state["candidate_ids"]
-    q = next_question(cands, ids, skip=set(state["asked"]), readings=readings)
+    q = (
+        next_question(cands, ids, skip=set(state["asked"]), readings=readings)
+        if len(state["answers"]) < MAX_QUESTIONS
+        else None
+    )
     state = {**state, "question": q}
     if len(ids) == 1:
         state["choice"], state["question"] = ids[0], None
@@ -383,10 +406,36 @@ def answer(cands: list[dict], state: dict, option: int | None, readings: list) -
         label, ids = "can't tell", state["candidate_ids"]
     else:
         label, ids = q["options"][option]["label"], q["options"][option]["release_ids"]
+    said: dict = {"question": q["text"], "answer": label}
+    if (
+        q["key"].startswith("matrix:")
+        and option is not None
+        and label not in (OTHER, NONE_OF_THESE)
+    ):
+        # the runout you picked is a reading like a typed one: the caller saves it
+        said["runout"] = {"side": q["key"].split(":", 1)[1], "text": label}
     state = {
         **state,
         "candidate_ids": ids,
         "asked": [*state["asked"], q["key"]],
-        "answers": [*state["answers"], {"question": q["text"], "answer": label}],
+        "answers": [*state["answers"], said],
+        "history": [*state.get("history", []), state["candidate_ids"]],
+    }
+    return advance(cands, state, readings)
+
+
+def undo(cands: list[dict], state: dict, readings: list) -> dict:
+    """Take back the last answer: people misread etchings, and an answer rules
+    candidates out."""
+    history = state.get("history") or []
+    if not state.get("answers") or not history:
+        return state
+    state = {
+        **state,
+        "candidate_ids": history[-1],
+        "asked": state["asked"][:-1],
+        "answers": state["answers"][:-1],
+        "history": history[:-1],
+        "choice": None,
     }
     return advance(cands, state, readings)

@@ -169,12 +169,16 @@ export interface Extraction {
 /** Narrowing close pressings with questions picked from the Discogs data (no AI). */
 export interface NarrowState {
   candidate_ids: number[];
-  answers: { question: string; answer: string }[];
+  /** `runout`: the runout you picked, saved on the record. */
+  answers: { question: string; answer: string; runout?: Runout }[];
   asked: string[];
   choice: number | null;
   question: null | {
+    /** "matrix:A", "mark:plant", "stamp:STERLING" are runout questions; "label_colour"... */
     key: string;
     text: string;
+    /** Where to look (runout questions). */
+    hint?: string;
     options: { label: string; release_ids: number[] }[];
   };
 }
@@ -532,6 +536,10 @@ export const api = {
     boxes: (Box & { kind: CropKind })[],
     read: boolean,
     backs?: { group: string; boxes: ((Box & { kind: CropKind }) | null)[] },
+    /** The records' side A / side B labels, laid out like the covers: a box per record
+     * in the same order (null = no label for it). */
+    labelsA?: { group: string; boxes: ((Box & { kind: CropKind }) | null)[] },
+    labelsB?: { group: string; boxes: ((Box & { kind: CropKind }) | null)[] },
   ) =>
     req<Item[]>(`/api/groups/${id}/items`, {
       method: "POST",
@@ -540,10 +548,17 @@ export const api = {
         read,
         back_group: backs?.group ?? null,
         back_boxes: backs?.boxes ?? null,
+        label_group: labelsA?.group ?? null,
+        label_boxes: labelsA?.boxes ?? null,
+        label_b_group: labelsB?.group ?? null,
+        label_b_boxes: labelsB?.boxes ?? null,
       }),
     }),
   answer: (id: string, option: number | null) =>
     req<Item>(`/api/items/${id}/answer`, { method: "POST", body: JSON.stringify({ option }) }),
+  /** Take back the last answer (and the runout it saved, if any). */
+  undoAnswer: (id: string) =>
+    req<Item>(`/api/items/${id}/answer`, { method: "POST", body: JSON.stringify({ undo: true }) }),
   /** Match against the Discogs data (local, free). read=true reads the photos with
    *  Claude first: one request, needs consent. */
   identify: (id: string, read = false) =>

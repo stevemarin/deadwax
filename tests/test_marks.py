@@ -156,11 +156,14 @@ def test_question_whose_plant_mark(con):
     q = P.next_question(cands, ids)
     assert q["key"] == "mark:plant"
     opts = {o["label"]: set(o["release_ids"]) for o in q["options"]}
-    # entries crediting no plant (3, 4) can't be ruled out by the answer
+    # entries crediting no plant (3, 4) can't be ruled out by the answer; "none of these"
+    # keeps just them
     assert opts == {
         "“T1” or “TI” (Columbia, Terre Haute)": {1, 3, 4},
         "“P” (Columbia, Pitman)": {2, 3, 4},
+        P.NONE_OF_THESE: {3, 4},
     }
+    assert q["hint"] == P.RUNOUT_HINT
     # typed a plant mark already: not asked again
     q2 = P.next_question(cands, ids, readings=[("A", "AL 31350 1A T1")])
     assert q2 is None or q2["key"] != "mark:plant"

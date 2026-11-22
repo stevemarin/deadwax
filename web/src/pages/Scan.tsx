@@ -11,6 +11,7 @@ import {
   type Runout,
 } from "../api";
 import { takePhoto } from "../capture";
+import { grow, labelSizeHint, nearestFree, pairByPosition, type Rect } from "../pairing";
 import AiConsent, { mustAskConsent, useMe } from "../components/AiConsent";
 import BoxEditor, { type EditBox } from "../components/BoxEditor";
 import PhotoSlot from "../components/PhotoSlot";
@@ -30,13 +31,27 @@ interface Found extends EditBox {
   kind: Kind;
   name: string | null; // what Claude could read, for the box label
 }
+/** A label in a labels photo, and the record (cover box index) it's paired with. */
+interface LabelBox extends EditBox {
+  rec: number | null;
+}
 interface Shot {
   key: string;
   role: Role;
   file: File;
   url: string;
 }
-type Stage = "covers" | "uploading" | "boxes" | "backs" | "back-boxes" | "records";
+type Stage =
+  | "covers"
+  | "uploading"
+  | "boxes"
+  | "backs"
+  | "back-boxes"
+  | "labels"
+  | "label-boxes"
+  | "labels-b"
+  | "label-b-boxes"
+  | "records";
 
 const POLL_MS = 4000;
 const WHOLE: Found = { x0: 0.01, y0: 0.01, x1: 0.99, y1: 0.99, kind: "cover", name: null };
@@ -73,12 +88,14 @@ const plain = ({ x0, y0, x1, y1, kind }: Found) => ({ x0, y0, x1, y1, kind: kind
 /**
  * Add records — one or many, the same way:
  * 1. photograph the fronts (one cover, or several laid out): each one boxed is a record;
- * 2. flip each over where it lies and photograph the backs — the same boxes cut them out.
- *    That's when the photos are read (Claude, one request for the whole batch);
- * 3. per record, while that runs: the label (asked for when the covers didn't say which
- *    album it is), other photos if you like, and the runouts typed in — suggested from
- *    the album's pressings once it's known;
- * 4. uploads and matching run in the background; results appear below. Matching and
+ * 2. flip each over where it lies and photograph the backs — the same boxes cut them out;
+ * 3. optionally, the records out of their sleeves, laid out like the covers: a photo of
+ *    the side A labels (paired with the records by position), then flip each disc and
+ *    one of side B (the same boxes). Then every photo is read once (Claude, one request
+ *    for the whole batch);
+ * 4. per record, while that runs: other photos if you like, a closer label photo, and
+ *    runouts typed in if you want — the record page asks about runouts anyway;
+ * 5. uploads and matching run in the background; results appear below. Matching and
  *    any questions use the Discogs data, not AI.
  * Photos wait on the phone until they're uploaded, so a bad connection loses nothing.
  */
@@ -93,6 +110,11 @@ export default function Scan() {
   const [boxes, setBoxes] = useState<Found[]>([]);
   const [backGroup, setBackGroup] = useState<Group | null>(null);
   const [backBoxes, setBackBoxes] = useState<Found[]>([]);
+  const [useBacks, setUseBacks] = useState(false);
+  const [labelGroup, setLabelGroup] = useState<Group | null>(null);
+  const [labelBoxes, setLabelBoxes] = useState<LabelBox[]>([]);
+  const [labelBGroup, setLabelBGroup] = useState<Group | null>(null);
+  const [labelBBoxes, setLabelBBoxes] = useState<LabelBox[]>([]);
   const [selected, setSelected] = useState<number | null>(null);
   const [records, setRecords] = useState<Item[]>([]);
   const [index, setIndex] = useState(0);
@@ -181,7 +203,82 @@ export default function Scan() {
       }
     }, library);
 
-  const createRecords = async (withBacks: boolean) => {
+  // -- 3. labels (optional), laid out like the covers -----------------------------------
+  const sleeves = boxes.some((b) => b.kind === "cover");
+  const toLabels = (withBacks: boolean) => {
+    setUseBacks(withBacks);
+    if (sleeves) setStage("labels");
+    else void createRecords(withBacks, false, false); // no sleeves: the labels are the fronts
+  };
+  const size = (g: Group) => ({ width: g.width, height: g.height });
+  const shootLabels = (library: boolean) =>
+    takePhoto(async (file) => {
+      if (!group) return;
+      setError(null);
+      setProgress(0);
+      try {
+        const g = await api.uploadGroup(file, claude, setProgress);
+        // found by Claude; else the discs lie where the covers did
+        const found: Rect[] = g.records.length
+          ? g.records
+          : boxes.map(({ x0, y0, x1, y1 }) => ({ x0, y0, x1, y1 }));
+        const recs = pairByPosition(boxes, size(group), found, size(g));
+        setLabelGroup(g);
+        setLabelBoxes(
+          found.map(({ x0, y0, x1, y1 }, i) => ({ x0, y0, x1, y1, round: true, rec: recs[i] })),
+        );
+        setSelected(null);
+        setStage("label-boxes");
+      } catch (e) {
+        setError((e as Error).message);
+      } finally {
+        setProgress(null);
+      }
+    }, library);
+  /** Box edits keep each label's record; a box drawn by hand goes to the nearest free one. */
+  const editLabels = (next: EditBox[]) => {
+    if (!group || !labelGroup) return;
+    const kept: LabelBox[] = next.map((b, i) => ({
+      ...b,
+      round: true,
+      rec: labelBoxes[i]?.rec ?? null,
+    }));
+    for (let i = labelBoxes.length; i < kept.length; i++) {
+      const taken = new Set(kept.map((b) => b.rec).filter((r): r is number => r !== null));
+      kept[i].rec = nearestFree(boxes, size(group), kept, size(labelGroup), i, taken);
+    }
+    setLabelBoxes(kept);
+  };
+  /** Pair the selected label with record `rec`; whichever label had it swaps. */
+  const assign = (i: number, rec: number) =>
+    setLabelBoxes((ls) =>
+      ls.map((b, n) => (n === i ? { ...b, rec } : b.rec === rec ? { ...b, rec: ls[i].rec } : b)),
+    );
+  const shootLabelsB = (library: boolean) =>
+    takePhoto(async (file) => {
+      setError(null);
+      setProgress(0);
+      try {
+        // flipped in place: side A's boxes, a little bigger, same records
+        const g = await api.uploadGroup(file, false, setProgress);
+        setLabelBGroup(g);
+        setLabelBBoxes(labelBoxes.map((b) => grow(b)));
+        setSelected(null);
+        setStage("label-b-boxes");
+      } catch (e) {
+        setError((e as Error).message);
+      } finally {
+        setProgress(null);
+      }
+    }, library);
+  /** One box per record (null = no label for it), in record order. */
+  const perRecord = (ls: LabelBox[]) =>
+    boxes.map((_, i) => {
+      const b = ls.find((l) => l.rec === i);
+      return b ? { x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1, kind: "label" as CropKind } : null;
+    });
+
+  const createRecords = async (withBacks: boolean, withLabels: boolean, withLabelsB: boolean) => {
     if (!group) return;
     setBusy(true);
     setError(null);
@@ -190,8 +287,12 @@ export default function Scan() {
         group.id,
         boxes.map(plain),
         claude, // read every record's cut-outs, in one request
-        withBacks && backGroup
-          ? { group: backGroup.id, boxes: backBoxes.map(plain) }
+        withBacks && backGroup ? { group: backGroup.id, boxes: backBoxes.map(plain) } : undefined,
+        withLabels && labelGroup
+          ? { group: labelGroup.id, boxes: perRecord(labelBoxes) }
+          : undefined,
+        withLabelsB && labelBGroup
+          ? { group: labelBGroup.id, boxes: perRecord(labelBBoxes) }
           : undefined,
       );
       startRecords(made);
@@ -279,6 +380,10 @@ export default function Scan() {
     setBackGroup(null);
     setBoxes([]);
     setBackBoxes([]);
+    setLabelGroup(null);
+    setLabelBoxes([]);
+    setLabelBGroup(null);
+    setLabelBBoxes([]);
     setStage("covers");
   };
 
@@ -352,7 +457,9 @@ export default function Scan() {
   const covers = recStatus?.identify_summary?.covers;
   const best = recStatus?.identify_summary?.best;
   const needsLabel = !reading && covers?.status !== "found";
-  const hasBack = rec?.photos.some((p) => p.role === "back" || p.role === "label_b");
+  const has = (role: Role) => Boolean(rec?.photos.some((p) => p.role === role));
+  // photos the record doesn't have yet: a label close-up, or what the group photos skipped
+  const missing = (["label_a", "label_b", "back"] as Role[]).filter((r) => !has(r));
   const labelled = (list: Found[]): EditBox[] =>
     list.map((b, i) => ({
       ...b,
@@ -372,7 +479,11 @@ export default function Scan() {
             ? `Record ${index + 1} of ${records.length}`
             : stage === "backs" || stage === "back-boxes"
               ? "The backs"
-              : "Add records"}
+              : stage === "labels" || stage === "label-boxes"
+                ? "The labels, side A"
+                : stage === "labels-b" || stage === "label-b-boxes"
+                  ? "The labels, side B"
+                  : "Add records"}
         </h2>
       </header>
 
@@ -517,13 +628,12 @@ export default function Scan() {
             className="link-btn small"
             style={{ marginTop: 12 }}
             disabled={busy}
-            onClick={() => createRecords(false)}
+            onClick={() => toLabels(false)}
           >
             Skip the backs
           </button>
           <p className="muted small" style={{ marginBottom: 0 }}>
-            The backs usually carry the catalog number and barcode — with the fronts, that's
-            often enough to know the album before you get to the labels.
+            The backs usually carry the catalog number and barcode.
           </p>
         </section>
       )}
@@ -549,14 +659,137 @@ export default function Scan() {
             <button
               className="btn primary block"
               disabled={busy || backBoxes.length !== boxes.length}
-              onClick={() => createRecords(true)}
+              onClick={() => toLabels(true)}
             >
               {busy
                 ? "Creating…"
-                : `Next: ${boxes.length === 1 ? "its label" : `${boxes.length} records`} →`}
+                : sleeves
+                  ? "Next: the labels →"
+                  : `Next: ${boxes.length} records →`}
             </button>
           </div>
         </>
+      )}
+
+      {stage === "labels" && group && progress === null && (
+        <section className="panel">
+          <p style={{ marginTop: 0 }}>
+            Take {boxes.length === 1 ? "the record" : "the records"} out of{" "}
+            {boxes.length === 1 ? "its sleeve" : "their sleeves"} and lay{" "}
+            {boxes.length === 1 ? "it" : "them out where the covers were"}, side A up, then
+            photograph the labels. Labels print the catalog number, label design and often the
+            matrix number: the details that tell pressings apart.
+          </p>
+          <img src={group.thumb} alt="Where the covers were" className="backs-ref" />
+          <div className="row">
+            <button className="btn primary" onClick={() => shootLabels(false)}>
+              📷 Photograph the labels
+            </button>
+            <button className="btn" onClick={() => shootLabels(true)}>
+              From library
+            </button>
+          </div>
+          <button
+            className="link-btn small"
+            style={{ marginTop: 12 }}
+            disabled={busy}
+            onClick={() => createRecords(useBacks, false, false)}
+          >
+            {busy ? "Creating…" : "Skip the labels"}
+          </button>
+          <p className="muted small" style={{ marginBottom: 0 }}>
+            Closer is better: about 4 discs per photo read nearly as well as one; with more, small
+            print gets less reliable.
+          </p>
+        </section>
+      )}
+
+      {(stage === "label-boxes" || stage === "label-b-boxes") &&
+        group &&
+        (stage === "label-boxes" ? labelGroup : labelBGroup) && (
+          <LabelBoxes
+            covers={group}
+            coverBoxes={boxes}
+            photo={(stage === "label-boxes" ? labelGroup : labelBGroup)!}
+            labels={stage === "label-boxes" ? labelBoxes : labelBBoxes}
+            onChange={
+              stage === "label-boxes"
+                ? editLabels
+                : (next) =>
+                    setLabelBBoxes((cur) =>
+                      next.map((b, i) => ({ ...b, round: true, rec: cur[i]?.rec ?? null })),
+                    )
+            }
+            onAssign={
+              stage === "label-boxes"
+                ? assign
+                : (i, r) =>
+                    setLabelBBoxes((ls) =>
+                      ls.map((b, n) =>
+                        n === i ? { ...b, rec: r } : b.rec === r ? { ...b, rec: ls[i].rec } : b,
+                      ),
+                    )
+            }
+            onRemove={(i) =>
+              (stage === "label-boxes" ? setLabelBoxes : setLabelBBoxes)((ls) =>
+                ls.filter((_, n) => n !== i),
+              )
+            }
+            allowAdd={stage === "label-boxes"}
+            selected={selected}
+            onSelect={setSelected}
+            onRetake={() => setStage(stage === "label-boxes" ? "labels" : "labels-b")}
+            next={
+              stage === "label-boxes" ? (
+                <button
+                  className="btn primary block"
+                  disabled={busy || !labelBoxes.some((b) => b.rec !== null)}
+                  onClick={() => {
+                    setSelected(null);
+                    setStage("labels-b");
+                  }}
+                >
+                  Next: side B →
+                </button>
+              ) : (
+                <button
+                  className="btn primary block"
+                  disabled={busy}
+                  onClick={() => createRecords(useBacks, true, true)}
+                >
+                  {busy
+                    ? "Creating…"
+                    : `Next: ${boxes.length === 1 ? "the record" : `${boxes.length} records`} →`}
+                </button>
+              )
+            }
+          />
+        )}
+
+      {stage === "labels-b" && labelGroup && progress === null && (
+        <section className="panel">
+          <p style={{ marginTop: 0 }}>
+            Flip each disc where it lies and photograph side B from the same spot. The same boxes
+            cut them out.
+          </p>
+          <img src={labelGroup.thumb} alt="Side A" className="backs-ref" />
+          <div className="row">
+            <button className="btn primary" onClick={() => shootLabelsB(false)}>
+              📷 Photograph side B
+            </button>
+            <button className="btn" onClick={() => shootLabelsB(true)}>
+              From library
+            </button>
+          </div>
+          <button
+            className="link-btn small"
+            style={{ marginTop: 12 }}
+            disabled={busy}
+            onClick={() => createRecords(useBacks, true, false)}
+          >
+            {busy ? "Creating…" : "Skip side B"}
+          </button>
+        </section>
       )}
 
       {stage === "records" && rec && (
@@ -566,14 +799,19 @@ export default function Scan() {
             <div className="small">
               {reading && claude && rec.photos.length > 0 ? (
                 <span className="muted">
-                  <span className="spinner inline" /> Reading the covers…
+                  <span className="spinner inline" /> Reading the photos…
                 </span>
               ) : covers?.status === "found" && best ? (
                 <>
                   <b>
                     {best.artist} — {best.title}
                   </b>
-                  <div className="muted">Found from the covers. Now the label and runouts.</div>
+                  <div className="muted">
+                    Found from the photos.{" "}
+                    {missing.includes("label_a")
+                      ? "Add the label if you can; runouts are optional."
+                      : "Anything else is optional."}
+                  </div>
                 </>
               ) : rec.photos.length === 0 ? (
                 "A record without its sleeve"
@@ -581,7 +819,7 @@ export default function Scan() {
                 <span className="muted">Photo reading is off — type the runouts below.</span>
               ) : (
                 <span className="warn">
-                  The covers don't say which album this is
+                  The photos don't say which album this is
                   {covers?.guess
                     ? ` — looks like ${[covers.guess.artist, covers.guess.title].filter(Boolean).join(" — ")}?`
                     : ""}
@@ -596,36 +834,34 @@ export default function Scan() {
             </p>
           )}
           <div className="slots">
-            {(["label_a", "label_b", ...(hasBack ? [] : (["back"] as Role[]))] as Role[]).map(
-              (role) => {
-                const shot = shots.find((s) => s.role === role);
-                return (
-                  <PhotoSlot
-                    key={role}
-                    role={role}
-                    label={
-                      role === "label_a"
-                        ? needsLabel
-                          ? "Label (needed)"
-                          : "Label, side A"
-                        : role === "label_b"
-                          ? "Label, side B"
-                          : undefined
-                    }
-                    hint={
-                      role === "label_a"
-                        ? "Whole label, avoid glare"
-                        : role === "label_b"
-                          ? "Optional"
-                          : "Optional · catalog no., barcode"
-                    }
-                    state={shot ? { preview: shot.url } : undefined}
-                    onFile={add}
-                    onClear={shot ? () => drop(shot) : undefined}
-                  />
-                );
-              },
-            )}
+            {missing.map((role) => {
+              const shot = shots.find((s) => s.role === role);
+              return (
+                <PhotoSlot
+                  key={role}
+                  role={role}
+                  label={
+                    role === "label_a"
+                      ? needsLabel
+                        ? "Label (needed)"
+                        : "Label, side A"
+                      : role === "label_b"
+                        ? "Label, side B"
+                        : undefined
+                  }
+                  hint={
+                    role === "label_a"
+                      ? "Whole label, avoid glare"
+                      : role === "label_b"
+                        ? "Optional"
+                        : "Optional · catalog no., barcode"
+                  }
+                  state={shot ? { preview: shot.url } : undefined}
+                  onFile={add}
+                  onClear={shot ? () => drop(shot) : undefined}
+                />
+              );
+            })}
             {extras.map((s) => (
               <PhotoSlot
                 key={s.key}
@@ -722,6 +958,122 @@ export default function Scan() {
         />
       )}
     </div>
+  );
+}
+
+/** A box of a photo, shown as a small thumbnail (CSS crop of the photo's thumbnail). */
+function Crop({ src, box, round }: { src: string; box: Rect; round?: boolean }) {
+  const w = box.x1 - box.x0;
+  const h = box.y1 - box.y0;
+  const pos = (a: number, size: number) => (size >= 1 ? 0 : (a / (1 - size)) * 100);
+  return (
+    <span
+      className={`pair-crop${round ? " round" : ""}`}
+      style={{
+        backgroundImage: `url(${src})`,
+        backgroundSize: `${100 / w}% ${100 / h}%`,
+        backgroundPosition: `${pos(box.x0, w)}% ${pos(box.y0, h)}%`,
+      }}
+    />
+  );
+}
+
+/** Check the labels found in a labels photo, each numbered with its record. */
+function LabelBoxes({
+  covers,
+  coverBoxes,
+  photo,
+  labels,
+  onChange,
+  onAssign,
+  onRemove,
+  allowAdd,
+  selected,
+  onSelect,
+  onRetake,
+  next,
+}: {
+  covers: Group;
+  coverBoxes: Rect[];
+  photo: Group;
+  labels: LabelBox[];
+  onChange: (next: EditBox[]) => void;
+  onAssign: (label: number, rec: number) => void;
+  onRemove: (label: number) => void;
+  allowAdd: boolean;
+  selected: number | null;
+  onSelect: (i: number | null) => void;
+  onRetake: () => void;
+  next: React.ReactNode;
+}) {
+  const hint = labelSizeHint(labels, photo.width);
+  const paired = coverBoxes.map((_, i) => labels.findIndex((l) => l.rec === i));
+  return (
+    <>
+      {photo.warning && <p className="notice small">{photo.warning}</p>}
+      <p className="muted small" style={{ marginTop: 0 }}>
+        Each label is numbered with its record, matched by where it lies. Tap one to change its
+        record; drag to adjust{allowAdd ? "; drag on an empty spot to add one" : ""}.
+      </p>
+      {hint && <p className="notice small">{hint}</p>}
+      <BoxEditor
+        src={photo.url}
+        boxes={labels.map((l) => ({
+          ...l,
+          round: true,
+          label: l.rec === null ? "?" : String(l.rec + 1),
+        }))}
+        onChange={onChange}
+        selected={selected}
+        onSelect={onSelect}
+        allowAdd={allowAdd}
+      />
+      {selected !== null && labels[selected] && (
+        <div className="row" style={{ marginTop: 10, alignItems: "center" }}>
+          <span className="small">Record</span>
+          <div className="segmented" role="radiogroup" aria-label="Which record">
+            {coverBoxes.map((_, r) => (
+              <button
+                key={r}
+                role="radio"
+                aria-checked={labels[selected].rec === r}
+                onClick={() => onAssign(selected, r)}
+              >
+                {r + 1}
+              </button>
+            ))}
+          </div>
+          <button
+            className="btn ghost danger"
+            onClick={() => {
+              onRemove(selected);
+              onSelect(null);
+            }}
+          >
+            Remove
+          </button>
+        </div>
+      )}
+      <div className="pairs" aria-label="Each record's cover and label">
+        {coverBoxes.map((b, i) => (
+          <div className="pair" key={i}>
+            <span className="n">{i + 1}</span>
+            <Crop src={covers.thumb} box={b} />
+            {paired[i] >= 0 ? (
+              <Crop src={photo.thumb} box={labels[paired[i]]} round />
+            ) : (
+              <span className="pair-crop none">no label</span>
+            )}
+          </div>
+        ))}
+      </div>
+      <div className="row" style={{ marginTop: 8 }}>
+        <button className="btn ghost" onClick={onRetake}>
+          Retake
+        </button>
+      </div>
+      <div className="bottom-bar">{next}</div>
+    </>
   );
 }
 

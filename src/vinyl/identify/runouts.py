@@ -216,6 +216,38 @@ def common_tokens(runout_lists: list[list[tuple[str | None, str]]]) -> set[str]:
 SPARSE_CREDIT = 0.4  # the entry records nothing here: neither confirms nor contradicts
 
 
+def _joined(toks: list[str]) -> set[str]:
+    """A matrix prefix split in two, run together: 'ST', 'A' before '743267' -> 'STA'.
+    People and Discogs split the same prefix differently ('ST-A-743267' vs 'STA 743267';
+    on real label photos small print loses its hyphens). Only letters right before a
+    plain number: joining codes ('1', '1' -> '11') or words ('PRIME', 'CUT') made
+    unrelated pressings agree (measured on real albums)."""
+    return {toks[i] + toks[i + 1] for i in range(len(toks) - 2) if _joinable(toks, i)}
+
+
+def _joinable(toks: list[str], i: int) -> bool:
+    a, b, after = toks[i], toks[i + 1], toks[i + 2]
+    short = 3 >= len(a) and 3 >= len(b) and len(a + b) >= 3  # prefix pieces: ST, A, CS
+    return a.isalpha() and b.isalpha() and short and after.isdigit() and len(after) >= 3
+
+
+def _merge(toks: list[str], cand: set[str]) -> list[str]:
+    """The reading's tokens with a split matrix prefix run together where the candidate
+    writes it as one token ('ST', 'A' against 'STA')."""
+    folded = {N.runout_fuzzy(c) for c in cand}
+    out: list[str] = []
+    i = 0
+    while i < len(toks):
+        pair = toks[i] + toks[i + 1] if i + 2 < len(toks) and _joinable(toks, i) else ""
+        if pair and (pair in cand or N.runout_fuzzy(pair) in folded):
+            out.append(pair)
+            i += 2
+        else:
+            out.append(toks[i])
+            i += 1
+    return out
+
+
 def candidate_points(
     readings: list[tuple[str | None, str]],
     runouts: list[tuple[str | None, str]],
@@ -228,9 +260,11 @@ def candidate_points(
     for side, text in readings:
         pool, factor = _pool(side, runouts)
         sim = max(reading_sim(text, v) for v in pool) * factor
-        cand = {t for v in pool for t in tokens(v)}
-        sparse = all(any(tok_sim(t, c) >= 0.85 for c in common) for t in cand)
-        distinct = [t for t in tokens(text) if not any(tok_sim(t, c) >= 0.85 for c in common)]
+        raw = {t for v in pool for t in tokens(v)}
+        cand = raw | {j for v in pool for j in _joined(tokens(v))}
+        sparse = all(any(tok_sim(t, c) >= 0.85 for c in common) for t in raw)
+        read = _merge(tokens(text), cand)
+        distinct = [t for t in read if not any(tok_sim(t, c) >= 0.85 for c in common)]
         if distinct:
             credits = []
             for t in distinct:

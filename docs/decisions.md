@@ -114,6 +114,17 @@ reasons. When a decision changes, add a dated entry here rather than rewriting t
   to its base matrix), top candidates crediting the right plant/cutter went 73% → 95%,
   ties at the top 3.8 → 2.6. New question `mark:<role>` ("which of these plant marks is
   in the runout?"), options from decisive credits with their learned marks.
+- **Labels with the covers; runout questions instead of typing** (2026-11-21). Labels
+  carry most of what tells pressings apart, so the one add flow now takes the discs'
+  labels too (optional), laid out where the covers were and paired by position, and
+  reads all four photos in its one request. Tested first on 5 real records' labels shrunk
+  to group-photo sizes (`docs/plan-label-flow-2026-11-21.md`): album, label, catno held
+  down to ~340 px; fine print and colours go first. The owner chose a size hint over a
+  maximum per photo. Runouts are then asked about (pick from the entries' runouts) before
+  other questions, with "none of these", undo, at most 3 questions; typing stays optional.
+  A split matrix prefix ('STA 743267' read off a small label vs 'ST-A-743267') now agrees
+  — only short letter pieces right before the number are joined: joining any adjacent
+  tokens made wrong pressings win 3.0% of typo'd readings instead of 1.1%.
 
 ## Photos
 

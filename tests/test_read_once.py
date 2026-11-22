@@ -33,7 +33,9 @@ def app_with(tmp_path, db):
 
 
 def group(c) -> str:
-    res = c.post("/api/groups?find=false", files={"file": ("g.jpg", jpeg(2000, 1000), "image/jpeg")})
+    res = c.post(
+        "/api/groups?find=false", files={"file": ("g.jpg", jpeg(2000, 1000), "image/jpeg")}
+    )
     return res.json()["id"]
 
 
@@ -60,7 +62,9 @@ def test_one_request_reads_the_whole_batch(app_with):
     first, second = add_batch(c, claude)
 
     assert len(claude.requests) == 1
-    captions = [b["text"] for b in claude.requests[0]["messages"][0]["content"] if b["type"] == "text"]
+    captions = [
+        b["text"] for b in claude.requests[0]["messages"][0]["content"] if b["type"] == "text"
+    ]
     assert captions[:3] == [
         "Record 1, photo 1: front cover",
         "Record 1, photo 2: back cover",
@@ -74,7 +78,10 @@ def test_one_request_reads_the_whole_batch(app_with):
     assert listed["identify_summary"]["covers"]["status"] == "found"  # for the add screen
     # no text on the second one's cover: ask for its label; the guess is only a guess
     covers = second["identify"]["covers"]
-    assert covers == {"status": "needs_label", "guess": {"artist": "The Larks", "title": "Sea Songs"}}
+    assert covers == {
+        "status": "needs_label",
+        "guess": {"artist": "The Larks", "title": "Sea Songs"},
+    }
     assert second["identify"]["candidates"] == []
 
     # the request's cost is shared between the records it read
@@ -107,10 +114,14 @@ def test_after_reading_nothing_calls_claude(app_with):
 
 
 def test_label_photo_for_a_textless_cover_is_read(app_with):
-    c, claude = app_with({"records": [{"record": 1, **EXTRACTION}, {"record": 2, **EMPTY}]}, EXTRACTION)
+    c, claude = app_with(
+        {"records": [{"record": 1, **EXTRACTION}, {"record": 2, **EMPTY}]}, EXTRACTION
+    )
     _, second = add_batch(c, claude)
     url = f"/api/items/{second['id']}"
-    c.post(f"{url}/photos", data={"role": "label_a"}, files={"file": ("l.jpg", jpeg(), "image/jpeg")})
+    c.post(
+        f"{url}/photos", data={"role": "label_a"}, files={"file": ("l.jpg", jpeg(), "image/jpeg")}
+    )
     out = c.post(f"{url}/identify?read=true").json()["identify"]
     assert len(claude.requests) == 2
     assert out["covers"]["status"] == "found" and out["candidates"]
@@ -125,4 +136,84 @@ def test_runout_suggestions(app_with):
     }
     res = c.get(f"/api/items/{first['id']}/runout-suggestions", params={"text": "x", "side": "A"})
     assert res.json()["ready"] is True
-    assert c.get(f"/api/items/{first['id']}/runout-suggestions", params={"side": "Q"}).status_code == 422
+    assert (
+        c.get(f"/api/items/{first['id']}/runout-suggestions", params={"side": "Q"}).status_code
+        == 422
+    )
+
+
+def test_labels_photographed_with_the_covers_are_read_in_the_same_request(app_with):
+    """Fronts, backs, then the records' labels laid out the same way: each record gets
+    four cut-outs, all read in one request."""
+    batch = {"records": [{"record": 1, **EXTRACTION}, {"record": 2, **EMPTY}]}
+    c, claude = app_with(batch)
+    fronts, backs, labels_a, labels_b = group(c), group(c), group(c), group(c)
+    items = c.post(
+        f"/api/groups/{fronts}/items",
+        json={
+            "boxes": BOXES,
+            "back_group": backs,
+            "back_boxes": BOXES,
+            "label_group": labels_a,
+            "label_boxes": [BOXES[0], None],  # the second record's disc wasn't there
+            "label_b_group": labels_b,
+            "label_b_boxes": [BOXES[0], None],
+            "read": True,
+        },
+    ).json()
+    for i in items:
+        c.app.state.jobs[i["id"]].result(timeout=30)
+    first, second = (c.get(f"/api/items/{i['id']}").json() for i in items)
+    assert [p["role"] for p in first["photos"]] == ["front", "back", "label_a", "label_b"]
+    assert [p["role"] for p in second["photos"]] == ["front", "back"]
+    assert len(claude.requests) == 1
+    captions = [
+        b["text"] for b in claude.requests[0]["messages"][0]["content"] if b["type"] == "text"
+    ]
+    assert captions[:4] == [
+        "Record 1, photo 1: front cover",
+        "Record 1, photo 2: back cover",
+        "Record 1, photo 3: record label, side A",
+        "Record 1, photo 4: record label, side B",
+    ]
+
+
+GREATEST_HITS = {
+    **EXTRACTION,
+    "artist": "Simon & Garfunkel",
+    "title": "Greatest Hits",
+    "labels": [{"name": "Columbia", "catno": "JC 31350"}],
+    "catalog_numbers": ["JC 31350"],
+    "mono_stereo": "unknown",
+    "disc_count": None,
+}
+
+
+def test_runout_question_first_saves_the_runout_and_can_be_undone(app_with):
+    """Pressings 3 and 5 differ only by runout: you're asked which one the runout
+    starts with (no typing), the runout you pick is saved on the record, and the answer
+    can be taken back."""
+    c, claude = app_with({"records": [{"record": 1, **GREATEST_HITS}, {"record": 2, **EMPTY}]})
+    first, _ = add_batch(c, claude)
+    url = f"/api/items/{first['id']}"
+    q = first["identify"]["narrow"]["question"]
+    assert q["key"] == "matrix:A" and q["hint"]
+    assert [o["label"] for o in q["options"]] == ["AL 31350-1A", "AL 31350-2C", "None of these"]
+
+    pick = c.post(f"{url}/answer", json={"option": 1}).json()
+    assert pick["identify"]["narrow"]["choice"] == 5
+    assert pick["runouts"] == [{"side": "A", "text": "AL 31350-2C"}]
+    # identifying again scores the picked runout like a typed one
+    again = c.post(f"{url}/identify").json()["identify"]
+    assert again["candidates"][0]["id"] == 5
+
+    c.patch(url, json={"runouts": []})  # back to before the re-identify, for the undo below
+    c.post(f"{url}/identify")
+    c.post(f"{url}/answer", json={"option": 1})
+    undone = c.post(f"{url}/answer", json={"undo": True}).json()
+    narrow = undone["identify"]["narrow"]
+    assert narrow["choice"] is None and narrow["answers"] == []
+    assert narrow["question"]["key"] == "matrix:A" and narrow["candidate_ids"] == [3, 5]
+    assert undone["runouts"] == []
+    assert c.post(f"{url}/answer", json={"undo": True}).status_code == 409
+    assert len(claude.requests) == 1  # all of it local

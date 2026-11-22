@@ -1199,3 +1199,37 @@ input[type="file"] {
   object-fit: cover;
   border-radius: 8px;
 }
+
+/* Add records: each record's cover next to its label (labels paired by position) */
+.pairs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 12px;
+}
+.pair {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.pair .n {
+  font-size: 13px;
+  color: var(--ink-2);
+  min-width: 1.2em;
+}
+.pair-crop {
+  width: 56px;
+  height: 56px;
+  border-radius: 6px;
+  background-color: var(--surface-2);
+  background-repeat: no-repeat;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  color: var(--ink-2);
+  text-align: center;
+}
+.pair-crop.round {
+  border-radius: 50%;
+}

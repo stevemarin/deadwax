@@ -15,6 +15,7 @@
  */
 
 import { api, ApiError, type CaptureMode, type Role, type Runout } from "./api";
+import { newId } from "./ids";
 
 export type QueueState = "waiting" | "uploading" | "sent" | "failed";
 
@@ -136,7 +137,7 @@ export async function enqueue(opts: {
   read?: boolean | "auto";
 }): Promise<string> {
   const rec: QueuedRecord = {
-    id: crypto.randomUUID(),
+    id: newId(),
     createdAt: Date.now(),
     mode: opts.mode,
     photos: opts.photos.map((p) => ({ role: p.role, blob: p.file, uploaded: false })),

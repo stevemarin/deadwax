@@ -224,3 +224,29 @@ def test_marks_lookup():
     assert [m.name for m in out["RL"]] == ["Bob Ludwig", "RL (8)"]
     assert out["RL"][0].role == "engineer" and out["RL"][0].year_lo == 1974
     assert out["T1"][0].role == "plant"
+
+
+def test_split_and_joined_prefixes_agree():
+    """'STA 743267' (how small label print reads, and how some entries are written) is
+    'ST-A-743267': neither should count as differing from the other."""
+    common = {"743267"}
+    for read, known in (("STA 743267", "ST-A-743267"), ("ST-A-743267", "STA 743267")):
+        pts, matched, differs = R.candidate_points([("A", read)], [("Side A", known)], common)
+        same, _, _ = R.candidate_points([("A", known)], [("Side A", known)], common)
+        assert differs == "" and matched == 1 and pts >= same - 3, (read, known)
+
+
+def test_at_most_a_few_questions():
+    """After MAX_QUESTIONS answers, pick from what's left instead of more questions."""
+    cands = [
+        {"id": i, "country": f"C{i % 4}", "label": f"L{i % 3}", "year": 1970} for i in range(12)
+    ]
+    for i, c in enumerate(cands):
+        c["label_colour"] = ["red", "blue", "green", "black", "white", "pink"][i % 6]
+    state = P.start(cands, [c["id"] for c in cands], skip=set(), readings=[])
+    for _ in range(P.MAX_QUESTIONS):
+        assert state["question"] is not None
+        state = P.answer(cands, state, None, [])  # can't tell
+    assert state["question"] is None and len(state["answers"]) == P.MAX_QUESTIONS
+    back = P.undo(cands, state, [])
+    assert back["question"] is not None and len(back["answers"]) == P.MAX_QUESTIONS - 1

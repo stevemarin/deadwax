@@ -213,7 +213,8 @@ export default function IdentifyPanel({
 }
 
 /** One question at a time about the record in hand, picked from the Discogs data:
- *  each answer keeps only the pressings that fit. No AI involved. */
+ *  each answer keeps only the pressings that fit, and can be taken back. Runout
+ *  questions come first (pick what's etched instead of typing it). No AI involved. */
 function QuestionCard({
   item,
   result,
@@ -232,17 +233,20 @@ function QuestionCard({
   const pick = n.choice !== null ? byId.get(n.choice) : undefined;
   const left = n.candidate_ids.length;
 
-  const answer = async (option: number | null) => {
+  const send = async (call: () => Promise<Item>) => {
     setBusy(true);
     setError(null);
     try {
-      onItem(await api.answer(item.id, option));
+      onItem(await call());
     } catch (e) {
       setError((e as Error).message);
     } finally {
       setBusy(false);
     }
   };
+  const answer = (option: number | null) => send(() => api.answer(item.id, option));
+  const undo = () => send(() => api.undoAnswer(item.id));
+  const runoutQ = /^(matrix|mark|stamp):/.test(n.question?.key ?? "");
 
   return (
     <div className="compare">
@@ -253,6 +257,11 @@ function QuestionCard({
               <span className="muted">{a.question}</span> — {a.answer}
             </li>
           ))}
+          <li>
+            <button className="link-btn small" disabled={busy} onClick={undo}>
+              Undo last answer
+            </button>
+          </li>
         </ul>
       )}
       {pick && (
@@ -287,6 +296,11 @@ function QuestionCard({
             {left} pressings still fit. To narrow them down:
           </p>
           <p className="q">{n.question.text}</p>
+          {n.question.hint && (
+            <p className="muted small" style={{ marginTop: 0 }}>
+              {n.question.hint}
+            </p>
+          )}
           <div className="row">
             {n.question.options.map((o, i) => (
               <button key={i} className="btn" disabled={busy} onClick={() => answer(i)}>
@@ -294,7 +308,7 @@ function QuestionCard({
               </button>
             ))}
             <button className="btn ghost" disabled={busy} onClick={() => answer(null)}>
-              Can't tell
+              {runoutQ ? "Can't read it" : "Can't tell"}
             </button>
           </div>
         </div>
@@ -498,7 +512,9 @@ function CandidateRow({
       {group && more > 0 && (
         <div className="group-note">
           +{more} more {more === 1 ? "entry lists" : "entries list"}{" "}
-          {group.runouts ? "the same catalog number and runouts" : "the same catalog number and no runouts"}
+          {group.runouts
+            ? "the same catalog number and runouts"
+            : "the same catalog number and no runouts"}
           {group.differ_by.length
             ? ` — they differ by ${group.differ_by.join(", ")}`
             : " — nothing else differs (likely the same pressing entered twice)"}
