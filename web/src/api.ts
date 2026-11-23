@@ -26,7 +26,11 @@ export type ItemStatus = "draft" | "confirmed" | "unmatched";
 /** quick: center label + runout (+ back); full: the guided set. */
 export type CaptureMode = "quick" | "full";
 /** Background identification (batch scans); null when it ran in the request. */
-export type IdentifyState = "queued" | "running" | "done" | "failed";
+/** "waiting": made in a batch that's read together once the phone has sent its photos. */
+export type IdentifyState = "queued" | "running" | "waiting" | "done" | "failed";
+/** Being read or matched, or about to be. */
+export const identifying = (s: IdentifyState | null | undefined) =>
+  s === "queued" || s === "running" || s === "waiting";
 /** Goldmine grades, best first. */
 export type Grade = "M" | "NM" | "VG+" | "VG" | "G+" | "G" | "F" | "P";
 export const GRADES: { key: Grade; label: string }[] = [
@@ -576,12 +580,15 @@ export const api = {
      * in the same order (null = no label for it). */
     labelsA?: { group: string; boxes: ((Box & { kind: CropKind }) | null)[] },
     labelsB?: { group: string; boxes: ((Box & { kind: CropKind }) | null)[] },
+    /** Don't read yet: the phone calls readBatch once the batch's photos are all up. */
+    readLater = false,
   ) =>
     req<Item[]>(`/api/groups/${id}/items`, {
       method: "POST",
       body: JSON.stringify({
         boxes,
         read,
+        read_later: readLater,
         back_group: backs?.group ?? null,
         back_boxes: backs?.boxes ?? null,
         label_group: labelsA?.group ?? null,
@@ -600,6 +607,9 @@ export const api = {
   identify: (id: string, read = false) =>
     req<Item>(`/api/items/${id}/identify${read ? "?read=true" : ""}`, { method: "POST" }),
   /** Queue it on the server and return at once; poll the item. */
+  /** Read a batch's covers and labels in one request, then match each record. */
+  readBatch: (ids: string[]) =>
+    req<Item[]>(`/api/items/read`, { method: "POST", body: JSON.stringify({ ids }) }),
   identifyInBackground: (id: string, read = false) =>
     req<Item>(`/api/items/${id}/identify?background=true${read ? "&read=true" : ""}`, {
       method: "POST",
@@ -625,10 +635,18 @@ export const api = {
     return upload<Photo>(`/api/items/${itemId}/photos`, form, onProgress);
   },
   /** A photo of several records; the server finds each one (takes a few seconds). */
-  uploadGroup(file: File, find: boolean, onProgress?: (frac: number) => void) {
+  /** A group photo. find: box each record (on the server's copy, locally; Claude only
+   * when that isn't sure). want: "label" for the discs photo. */
+  uploadGroup(
+    file: File,
+    find: boolean,
+    onProgress?: (frac: number) => void,
+    want?: "cover" | "label",
+  ) {
     const form = new FormData();
     form.append("file", file);
-    return upload<Group>(`/api/groups?find=${find}`, form, onProgress);
+    const q = new URLSearchParams({ find: String(find), ...(want ? { want } : {}) });
+    return upload<Group>(`/api/groups?${q}`, form, onProgress);
   },
 };
 

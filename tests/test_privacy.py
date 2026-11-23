@@ -58,20 +58,19 @@ def test_no_photos_go_to_anthropic_without_consent(make_app):
     for res in (
         c.post(f"/api/items/{item_id}/identify?read=true"),
         c.post(f"/api/items/{item_id}/identify?read=true&background=true"),
-        c.post("/api/groups", files={"file": ("g.jpg", jpeg(), "image/jpeg")}),
+        c.post("/api/items/read", json={"ids": [item_id]}),
     ):
         assert res.status_code == 403
         assert res.json()["detail"]["code"] == "ai_consent_required"
     assert claude.requests == []
     # matching on barcodes and typed runouts needs no consent: nothing leaves the server
     assert c.post(f"/api/items/{item_id}/identify").status_code == 200
-    # nor does drawing group boxes by hand
-    assert (
-        c.post(
-            "/api/groups?find=false", files={"file": ("g.jpg", jpeg(), "image/jpeg")}
-        ).status_code
-        == 201
-    )
+    # nor does finding the records in a group photo (on the photo, locally) or drawing
+    # the boxes by hand: without consent the Claude fallback isn't used
+    for find in ("true", "false"):
+        res = c.post(f"/api/groups?find={find}", files={"file": ("g.jpg", jpeg(), "image/jpeg")})
+        assert res.status_code == 201
+    assert claude.requests == []
 
     assert c.put("/api/me/consent", json={"ai": True}).json()["ai_consent_at"]
     assert c.post(f"/api/items/{item_id}/identify?read=true").status_code == 200

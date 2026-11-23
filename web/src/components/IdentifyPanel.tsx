@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   api,
+  identifying,
   needsAiConsent,
   type Candidate,
   type Funnel,
@@ -57,7 +58,7 @@ export default function IdentifyPanel({
   const [busy, setBusy] = useState<null | "match" | "read">(null);
   const [error, setError] = useState<string | null>(null);
   const result = item.identify;
-  const background = item.identify_state === "queued" || item.identify_state === "running";
+  const background = identifying(item.identify_state);
   const started = useRef(false);
   const [askConsent, setAskConsent] = useState(false);
   const [me, setMe] = useMe();

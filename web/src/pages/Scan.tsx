@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   api,
+  identifying,
   EXTRA_ROLES,
   MULTI_ROLES,
   ROLE_LABELS,
@@ -120,6 +121,8 @@ export default function Scan() {
   const [index, setIndex] = useState(0);
   const [shots, setShots] = useState<Shot[]>([]);
   const [busy, setBusy] = useState(false);
+  // this batch is read in one request once its last record's photos are up
+  const [batchRead, setBatchRead] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const [queue, setQueue] = useState<QueueStatus | null>(null);
@@ -133,15 +136,15 @@ export default function Scan() {
   // -- 1. fronts ----------------------------------------------------------------
   const begin = (library: boolean) => {
     if (me && mustAskConsent(me) && !aiOff) setAsking(library);
-    else shootFronts(library, claude);
+    else shootFronts(library);
   };
-  const shootFronts = (library: boolean, find: boolean) =>
+  const shootFronts = (library: boolean) =>
     takePhoto(async (file) => {
       setStage("uploading");
       setError(null);
       setProgress(0);
       try {
-        const g = await api.uploadGroup(file, find, setProgress);
+        const g = await api.uploadGroup(file, true, setProgress); // boxes found locally
         setGroup(g);
         const found = g.records.map((r) => ({
           x0: r.x0,
@@ -166,6 +169,7 @@ export default function Scan() {
   const noCover = async () => {
     setBusy(true);
     try {
+      setBatchRead(false);
       startRecords([await api.createItem("quick")]);
     } catch (e) {
       setError((e as Error).message);
@@ -216,8 +220,8 @@ export default function Scan() {
       setError(null);
       setProgress(0);
       try {
-        const g = await api.uploadGroup(file, claude, setProgress);
-        // found by Claude; else the discs lie where the covers did
+        const g = await api.uploadGroup(file, true, setProgress, "label");
+        // found on the photo; else the discs lie where the covers did
         const found: Rect[] = g.records.length
           ? g.records
           : boxes.map(({ x0, y0, x1, y1 }) => ({ x0, y0, x1, y1 }));
@@ -285,7 +289,7 @@ export default function Scan() {
       const made = await api.itemsFromGroup(
         group.id,
         boxes.map(plain),
-        claude, // read every record's cut-outs, in one request
+        false, // read at the end, with each record's other photos: see next()
         withBacks && backGroup ? { group: backGroup.id, boxes: backBoxes.map(plain) } : undefined,
         withLabels && labelGroup
           ? { group: labelGroup.id, boxes: perRecord(labelBoxes) }
@@ -293,7 +297,9 @@ export default function Scan() {
         withLabelsB && labelBGroup
           ? { group: labelBGroup.id, boxes: perRecord(labelBBoxes) }
           : undefined,
+        claude,
       );
+      setBatchRead(claude);
       startRecords(made);
     } catch (e) {
       setError((e as Error).message);
@@ -323,7 +329,7 @@ export default function Scan() {
     const t = setInterval(() => {
       const pending = records.some((r) => {
         const s = status[r.id]?.identify_state;
-        return s === undefined || s === "queued" || s === "running";
+        return s === undefined || identifying(s);
       });
       if (pending) void load();
     }, POLL_MS);
@@ -361,9 +367,10 @@ export default function Scan() {
         itemId: rec.id,
         photos: shots.map((s) => ({ role: s.role, file: s.file })),
         runouts: [],
-        // a label photo is read only if the covers didn't say which album it is (extras
-        // are never read)
-        read: claude ? "auto" : false,
+        // a batch is read once, after its last record (covers, labels: extras never are);
+        // a single record without a sleeve reads its label when it's sent
+        read: batchRead ? "later" : claude ? "auto" : false,
+        readBatch: batchRead && index + 1 === records.length ? records.map((r) => r.id) : undefined,
       });
       shots.forEach((s) => URL.revokeObjectURL(s.url));
       setShots([]);
@@ -420,7 +427,7 @@ export default function Scan() {
     const t = setInterval(() => {
       const pending = sentItemIds.some((id) => {
         const s = itemsRef.current[id]?.identify_state;
-        return s === undefined || s === "queued" || s === "running";
+        return s === undefined || identifying(s);
       });
       if (pending) void load();
     }, POLL_MS);
@@ -438,7 +445,8 @@ export default function Scan() {
     !recStatus || recStatus.identify_state === "queued" || recStatus.identify_state === "running";
   const covers = recStatus?.identify_summary?.covers;
   const level = recStatus?.level ?? null;
-  const needsLabel = !reading && !level && covers?.status !== "found";
+  const waitingRead = recStatus?.identify_state === "waiting";
+  const needsLabel = !reading && !waitingRead && !level && covers?.status !== "found";
   const has = (role: Role) => Boolean(rec?.photos.some((p) => p.role === role));
   // photos the record doesn't have yet: a label close-up, or what the group photos skipped
   const missing = (["label_a", "label_b", "back"] as Role[]).filter((r) => !has(r));
@@ -780,7 +788,12 @@ export default function Scan() {
           <div className="record-head">
             {rec.photos[0] && <img src={rec.photos[0].thumb} alt="" />}
             <div className="small">
-              {reading && claude && rec.photos.length > 0 ? (
+              {waitingRead ? (
+                <span className="muted">
+                  Covers{rec.photos.some((p) => p.role.startsWith("label_")) ? " and labels" : ""}{" "}
+                  are read together for the whole batch when you tap Done.
+                </span>
+              ) : reading && claude && rec.photos.length > 0 ? (
                 <span className="muted">
                   <span className="spinner inline" /> Reading the photos…
                 </span>
@@ -926,13 +939,13 @@ export default function Scan() {
             setMe(m);
             const library = asking;
             setAsking(null);
-            shootFronts(library, true); // still inside the tap: the camera may open
+            shootFronts(library); // still inside the tap: the camera may open
           }}
           onDecline={() => {
             const library = asking;
             setAsking(null);
             setAiOff(true);
-            shootFronts(library, false); // you draw the boxes; barcodes and runouts still work
+            shootFronts(library); // boxes are found on the photo; barcodes and runouts still work
           }}
         />
       )}
@@ -1094,10 +1107,12 @@ function BatchRow({
         </button>
       </>
     );
-  else if (!item || item.identify_state === "queued" || item.identify_state === "running")
+  else if (item?.identify_state === "waiting")
+    status = <span className="muted">Waiting for the rest of the batch, then read together</span>;
+  else if (!item || identifying(item.identify_state))
     status = (
       <span className="muted">
-        <span className="spinner inline" /> Matching…
+        <span className="spinner inline" /> Reading and matching…
       </span>
     );
   else if (item.identify_state === "failed")

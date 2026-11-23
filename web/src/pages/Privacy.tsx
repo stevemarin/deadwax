@@ -64,8 +64,10 @@ export default function Privacy() {
       <p>
         Only if you agree. When you add records, the photos of their covers and labels are sent to{" "}
         <b>Anthropic</b>, whose AI model Claude reads the printed text — artist, title, labels,
-        catalog numbers — once. A label photo is sent too if the covers didn't say which album it
-        is, or if you ask for a record's photos to be read again. Photos of the dead wax, inner
+        catalog numbers — once, for the whole batch, after you've taken them all. A label photo is
+        sent too if the covers didn't say which album it is, or if you ask for a record's photos to
+        be read again. Finding each record in a photo of several happens on our own server; only
+        when that isn't sure is the photo sent to Claude to find them. Photos of the dead wax, inner
         sleeves, inserts and posters stay with the record and are never sent. Matching that text
         with release data, the runouts you type and any questions about pressings all happen on our
         own server. Anthropic processes the photos for us under its commercial terms and doesn't use

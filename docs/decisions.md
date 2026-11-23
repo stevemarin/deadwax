@@ -85,6 +85,16 @@ reasons. When a decision changes, add a dated entry here rather than rewriting t
   detection, then one request that reads every new record's covers. Matching, typed
   runouts and answering questions then cost nothing per run, and the cost per record is
   predictable enough to price plans from.
+- **Find records locally, read once at the end** (2026-11-22). Two Claude calls per batch
+  used to happen before reading: finding the covers, finding the labels. OpenCV does it
+  on the server in ~0.1 s (`segment.py`); on the owner's 15 group photos it matched
+  Claude's boxes on 12, and the 3 it got wrong were the 3 it wasn't sure about, which
+  fall back to Claude. Reading waits for the batch's last record, so labels photographed
+  per record are read with the covers: before, the covers were read on creation and each
+  label meant a second read (the owner re-read most records by hand). Requests now
+  stream: a 6-record batch with labels asked for max_tokens 22000, which the SDK refuses
+  without streaming, and the failure was hidden by the next local match (now kept as
+  `read_error`).
 - **Haiku first** (2026-11-20). The owner chose `claude-haiku-5-5` for reading, to be
   evaluated on real records; Opus 5.5 is the step up if Haiku struggles. Haiku doesn't
   support server-side refusal fallbacks and rejects a fallback list, hence

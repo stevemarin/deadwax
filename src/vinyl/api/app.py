@@ -29,6 +29,7 @@ import logging
 import os
 import re
 import sqlite3
+import threading
 import time
 import uuid
 from concurrent.futures import Future, ThreadPoolExecutor
@@ -48,7 +49,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from vinyl.discogs import normalize as N
-from vinyl.identify import costs, detect, extract, levels, pressings
+from vinyl.identify import costs, detect, extract, levels, pressings, segment
 from vinyl.identify import runouts as runout_match
 from vinyl.identify.certainty import match_certainty
 from vinyl.identify.match import Evidence
@@ -67,6 +68,8 @@ MAX_UPLOAD = 40 * 1024 * 1024
 # Background jobs at once: reading a batch's covers (one Claude call per ~10 records)
 # and identifications (local). Keep it low so big batches don't trip API rate limits.
 IDENTIFY_WORKERS = 2
+# A batch the phone never finished (closed mid-way) is read this long after it was made.
+READ_LATER_S = 15 * 60
 # Roles that hold one photo: uploading again replaces it. Others accumulate.
 SINGLE_ROLES = {r for r in ROLES if r not in MULTI_ROLES}
 log = logging.getLogger("uvicorn.error")  # lands in the server log
@@ -146,6 +149,14 @@ class GroupItems(BaseModel):
     label_b_boxes: list[Box | None] | None = Field(None, max_length=MAX_GROUP_RECORDS)
     # Read the new records' cut-outs with Claude, all in one request (in the background).
     read: bool = False
+    # Or wait: the phone adds each record's other photos (labels it missed, extras) and
+    # then asks for one read of the whole batch (POST /api/items/read). Records wait in
+    # identify_state 'waiting'; ones still waiting after READ_LATER_S are read anyway.
+    read_later: bool = False
+
+
+class ReadBatch(BaseModel):
+    ids: list[str] = Field(min_length=1, max_length=MAX_GROUP_RECORDS)
 
 
 class LoginRequestIn(BaseModel):
@@ -932,9 +943,16 @@ def create_app(
         return meta
 
     @app.post("/api/groups", status_code=201)
-    async def upload_group(user: CurrentUser, file: UploadFile = File(...), find: bool = True):
-        """A photo of several records. Finds each one (Claude) unless find=false;
-        you check the boxes, then POST /api/groups/{id}/items creates the records."""
+    async def upload_group(
+        user: CurrentUser,
+        file: UploadFile = File(...),
+        find: bool = True,
+        want: Literal["cover", "label"] | None = None,
+    ):
+        """A photo of several records. Finds each one unless find=false: on the phone's
+        photo locally (OpenCV, segment.py), and with Claude only when that isn't sure.
+        want="label" for the discs photo. You check the boxes, then
+        POST /api/groups/{id}/items creates the records."""
         data = await file.read(MAX_UPLOAD + 1)
         if len(data) > MAX_UPLOAD:
             raise HTTPException(413, "photo too large")
@@ -951,8 +969,16 @@ def create_app(
             "records": [],
             "warning": None,
         }
-        if find and claude_on():
-            require_ai_consent(user)
+        local = None
+        if find:
+            try:
+                local = await asyncio.to_thread(segment.find, full, want)
+            except Exception as e:  # odd photo: Claude or hand-drawn boxes still work
+                log.warning("finding records locally failed for group %s: %s", gid, e)
+        if local is not None and local.confident:
+            meta["records"] = local.records
+            meta["found_by"] = "photo"
+        elif find and claude_on() and user.get("ai_consent_at"):
             try:
                 found = await asyncio.to_thread(detect.detect, full, claude_client)
                 meta["records"] = found.records
@@ -961,10 +987,14 @@ def create_app(
                     [{"stage": "detect", "model": found.model, "usage": found.usage}],
                     user_id=user["id"],
                 )
-            except Exception as e:  # still usable: draw the boxes by hand
+            except Exception as e:  # still usable: the local guess, or boxes by hand
+                meta["records"] = local.records if local else []
                 meta["warning"] = f"couldn't find the records automatically: {e}"
+        elif local is not None and local.records:
+            meta["records"] = local.records  # a guess: check the boxes
+            meta["warning"] = "check the boxes: some may be off"
         elif find:
-            meta["warning"] = "finding records needs ANTHROPIC_API_KEY; draw the boxes by hand"
+            meta["warning"] = "couldn't find the records on this photo; draw the boxes by hand"
         meta_path.write_text(json.dumps(meta))
         return group_out(gid, meta)
 
@@ -1023,7 +1053,42 @@ def create_app(
             created.append(item["id"])
         if body.read and created:
             queue_read_batch(created)
+        elif body.read_later and created:
+            for i in created:
+                store.update_item(i, touch=False, identify_state="waiting", identify_error=None)
+            later = threading.Timer(READ_LATER_S + 5, read_stragglers)
+            later.daemon = True
+            later.start()
         return [store.get_item(i) for i in created]
+
+    @app.post("/api/items/read")
+    def read_batch(body: ReadBatch, user: CurrentUser):
+        """Read a batch's covers and labels in one request, then match each record (in
+        the background): the add flow calls this once the batch's photos are all up."""
+        items = [item_or_404(i, user) for i in dict.fromkeys(body.ids)]
+        ids = [it["id"] for it in items if it["photos"]]
+        if ids and claude_on():
+            require_ai_consent(user)
+            queue_read_batch(ids)
+        else:  # nothing to read, or reading is off: match on what there is
+            for i in ids:
+                queue_identify(i)
+        return [store.get_item(i) for i in body.ids]
+
+    def read_stragglers() -> None:
+        """Batches the phone never finished (closed mid-way) are read anyway."""
+        by_user: dict[str | None, list[str]] = {}
+        for item_id, uid in store.waiting_reads(time.time() - READ_LATER_S):
+            by_user.setdefault(uid, []).append(item_id)
+        for uid, ids in by_user.items():
+            owner_ok = not claude_on() or (accounts.user(uid or "") or {}).get("ai_consent_at")
+            for start in range(0, len(ids), MAX_GROUP_RECORDS):
+                chunk = ids[start : start + MAX_GROUP_RECORDS]
+                if claude_on() and owner_ok:
+                    queue_read_batch(chunk)
+                else:
+                    for i in chunk:
+                        queue_identify(i)
 
     @app.delete("/api/photos/{photo_id}", status_code=204)
     def delete_photo(photo_id: str, user: CurrentUser):
@@ -1222,12 +1287,18 @@ def create_app(
                 return FileResponse(f)
             return FileResponse(web_dist / "index.html")  # client-side routes
 
-    # Last, once everything a job might use exists: resume runs interrupted by a restart.
+    # Last, once everything a job might use exists: resume runs interrupted by a restart,
     for pending in store.pending_identify():
         # a run cut off before its photos were read reads them now (consent permitting)
         it = store.get_item(pending)
         unread = bool(it and it["photos"] and not (it.get("identify") or {}).get("extraction"))
         queue_identify(pending, read=unread and claude_on())
+    # then read batches left waiting (after the resume: these become queued too), now
+    # and again once the young ones are due
+    read_stragglers()
+    later = threading.Timer(READ_LATER_S + 5, read_stragglers)
+    later.daemon = True
+    later.start()
     return app
 
 

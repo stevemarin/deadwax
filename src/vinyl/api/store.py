@@ -479,6 +479,20 @@ class Store:
                 )
             ]
 
+    def waiting_reads(self, before: float) -> list[tuple[str, str | None]]:
+        """(item id, owner) of records created to be read with their batch at the end of
+        the add flow that are still waiting since `before` (the phone never said the
+        batch was done: app closed mid-batch)."""
+        with self.db.connect() as con:
+            return [
+                (r[0], r[1])
+                for r in con.execute(
+                    "SELECT id, user_id FROM items WHERE identify_state = 'waiting' "
+                    "AND deleted_at IS NULL AND created_at < ? ORDER BY created_at",
+                    (before,),
+                )
+            ]
+
     # -- Claude call log ----------------------------------------------------
     def log_call(
         self,

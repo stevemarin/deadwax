@@ -345,7 +345,11 @@ def test_group_photo_without_claude(client):
     assert client.get("/api/groups/zzz-bad").status_code == 404
 
 
-def test_group_photo_finds_records(scripted):
+def test_group_photo_finds_records(scripted, monkeypatch):
+    """When finding records on the photo isn't sure, Claude finds them."""
+    from vinyl.identify import segment
+
+    monkeypatch.setattr(segment, "find", lambda path, want=None: segment.Found([], False, "cover"))
     found = {
         "records": [
             {
@@ -387,6 +391,7 @@ def test_group_photo_finds_records(scripted):
         ]
     }
     client, claude, _ = scripted(found)
+    client.put("/api/me/consent", json={"ai": True})
     res = client.post("/api/groups", files={"file": ("g.jpg", _photo(), "image/jpeg")}).json()
     # duplicate and sliver dropped; reversed corners put in order
     assert [(r["kind"], r["x0"], r["x1"]) for r in res["records"]] == [

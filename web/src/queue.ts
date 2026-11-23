@@ -40,9 +40,13 @@ export interface QueuedRecord {
   /**
    * Read the photos with Claude before identifying? "auto": only if the covers
    * didn't say which album it is and a label photo was added (the add flow);
-   * false: never (photo reading not agreed). Matching itself is always local.
+   * false: never (photo reading not agreed); "later": part of a batch that's read
+   * together (the batch's last record carries readBatch). Matching itself is always local.
    */
-  read?: boolean | "auto";
+  read?: boolean | "auto" | "later";
+  /** On a batch's last record: once it's sent (the queue goes in order, so the others
+   * are up), read the whole batch in one request. */
+  readBatch?: string[];
   /** Older entries: false meant "no photo reading". */
   claude?: boolean;
   state: QueueState;
@@ -137,7 +141,8 @@ export async function enqueue(opts: {
   /** Add to a record that already exists (e.g. made from a covers photo). */
   itemId?: string;
   runouts?: Runout[];
-  read?: boolean | "auto";
+  read?: boolean | "auto" | "later";
+  readBatch?: string[];
 }): Promise<string> {
   // Copy the bytes now. A photo straight from the iOS camera can be a reference to a
   // temporary file that iOS deletes when Safari is suspended (screen off, app switch):
@@ -157,6 +162,7 @@ export async function enqueue(opts: {
     itemId: opts.itemId ?? null,
     runouts: opts.runouts,
     read: opts.read ?? "auto",
+    readBatch: opts.readBatch,
     state: "waiting",
   };
   await put(rec);
@@ -232,15 +238,19 @@ async function processRecord(rec: QueuedRecord) {
     await put(rec);
   }
   if (rec.runouts?.length) await api.updateItem(rec.itemId, { runouts: rec.runouts });
-  const item = await idle(rec.itemId);
-  let read = rec.claude === false ? false : (rec.read ?? "auto");
-  if (read === "auto") {
-    // the covers were read when the record was made; read again only for a label
-    // photo added because they didn't say which album it is
-    const status = item.identify?.covers?.status ?? "unread";
-    read = status !== "found" && rec.photos.some((p) => p.role.startsWith("label_"));
+  if (rec.readBatch?.length) {
+    await api.readBatch(rec.readBatch); // the batch's photos are all up: one read
+  } else if (rec.read !== "later") {
+    const item = await idle(rec.itemId);
+    let read = rec.claude === false ? false : (rec.read ?? "auto");
+    if (read === "auto") {
+      // the covers were read when the record was made; read again only for a label
+      // photo added because they didn't say which album it is
+      const status = item.identify?.covers?.status ?? "unread";
+      read = status !== "found" && rec.photos.some((p) => p.role.startsWith("label_"));
+    }
+    await api.identifyInBackground(rec.itemId, read);
   }
-  await api.identifyInBackground(rec.itemId, read);
   // Sent: keep a light entry (no blobs) so the batch page can show the result.
   await put({
     ...rec,

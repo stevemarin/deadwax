@@ -255,3 +255,55 @@ def test_extras_are_kept_but_never_read(app_with):
     )
     c.post(f"/api/items/{bare['id']}/identify?read=true")
     assert len(claude.requests) == 2  # nothing readable: no request
+
+
+def test_read_later_reads_the_batch_once_with_labels_added_after(app_with):
+    """The add flow makes the records, the phone adds what each is missing (a label),
+    then asks for one read of the whole batch: nothing is read before that."""
+    batch = {"records": [{"record": 1, **EXTRACTION}, {"record": 2, **EMPTY}]}
+    c, claude = app_with(batch)
+    items = c.post(
+        f"/api/groups/{group(c)}/items", json={"boxes": BOXES, "read_later": True}
+    ).json()
+    assert [i["identify_state"] for i in items] == ["waiting", "waiting"]
+    ids = [i["id"] for i in items]
+    c.post(
+        f"/api/items/{ids[1]}/photos",
+        data={"role": "label_a"},
+        files={"file": ("l.jpg", jpeg(), "image/jpeg")},
+    )
+    assert claude.requests == []  # nothing read while the batch is being added
+
+    c.post("/api/items/read", json={"ids": ids})
+    for i in ids:
+        c.app.state.jobs[i].result(timeout=30)
+    assert len(claude.requests) == 1  # one request for the batch
+    sent = [b for b in claude.requests[0]["messages"][0]["content"] if b["type"] == "text"]
+    assert any("Record 2, photo 2" in b["text"] for b in sent)  # the label added after
+    done = [c.get(f"/api/items/{i}").json() for i in ids]
+    assert [d["identify_state"] for d in done] == ["done", "done"]
+    assert done[0]["identify"]["extraction"]["artist"] == "The Larks"
+
+
+def test_a_batch_left_waiting_is_read_anyway(app_with, monkeypatch):
+    """The phone closed mid-batch: the records are read on the server after a while."""
+    import vinyl.api.app as app_module
+
+    batch = {"records": [{"record": 1, **EXTRACTION}, {"record": 2, **EMPTY}]}
+    c, claude = app_with(batch)
+    items = c.post(
+        f"/api/groups/{group(c)}/items", json={"boxes": BOXES, "read_later": True}
+    ).json()
+    monkeypatch.setattr(app_module, "READ_LATER_S", -1)  # "a while" has passed
+    c2, claude2 = app_with(batch)  # a restart reads what's been waiting
+    for i in items:
+        c2.app.state.jobs[i["id"]].result(timeout=30)
+    assert claude.requests == [] and len(claude2.requests) == 1
+    done = [c2.get(f"/api/items/{i['id']}").json() for i in items]
+    assert [d["identify_state"] for d in done] == ["done", "done"]
+    assert done[0]["identify"]["extraction"]["artist"] == "The Larks"
+
+
+def test_reading_someone_elses_batch_is_not_found(app_with):
+    c, _ = app_with()
+    assert c.post("/api/items/read", json={"ids": ["nope"]}).status_code == 404

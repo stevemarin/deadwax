@@ -16,7 +16,8 @@ src/vinyl/discogs/    Discogs monthly dump -> SQLite (download, parse, build, CL
                       artist sort names with MusicBrainz's artist dump (musicbrainz.py)
 src/vinyl/api/        FastAPI app: collection store, photo handling, Discogs queries,
                       background identify jobs, PDF collection report (report.py)
-src/vinyl/identify/   photos -> release: Claude reads covers once (extract, detect);
+src/vinyl/identify/   photos -> release: records found in group photos locally (segment,
+                      OpenCV; detect = Claude fallback); Claude reads covers once (extract);
                       barcodes (zxing) + reading + typed runouts -> match/score (local)
                       -> pressing groups and questions from the Discogs data (pressings.py)
 web/                  Vite + React + TypeScript front-end (PWA-ish, iPhone home screen);
@@ -149,10 +150,12 @@ Use the Makefile (`make help` lists everything):
 
 ### Claude
 
-- **Claude reads photos once; matching never calls it.** Box detection on the fronts
-  photo (and the labels photo), then ONE request reading every new record's front, back
-  and label cut-outs
-  (`extract.extract_many`, ≤10 records per request, cost shared in `api_calls`). The
+- **Claude reads photos once; matching never calls it.** Records in group photos are found
+  locally (`segment.py`, OpenCV; Claude `detect` only when that isn't sure), then ONE
+  request, after the batch's last record (`POST /api/items/read`), reads every record's
+  front, back and label cut-outs, labels added per record included
+  (`extract.extract_many`, ≤10 records per request, cost shared in `api_calls`). Requests
+  stream (`extract.ask`): the SDK refuses big non-streaming ones before sending. The
   reading is stored on the item (`identify.extraction`, `_read.photo_ids`).
   `service.identify` is local (barcodes, the stored reading and typed runouts go to
   match, groups, questions). Claude reads again only for `?read=true`: a label photo added
@@ -182,16 +185,21 @@ Use the Makefile (`make help` lists everything):
 - **Crops** sit next to the original (`<id>_crop.jpg`, thumbnail from the crop), never
   replace it; **Claude always reads originals**. Extraction suggests crops; a user crop
   (or "whole photo") is `crop_locked` and suggestions never touch it.
-- **Group photos**: one detection call (`identify/detect.py`, stage `detect`, not counted
-  per record) suggests a box per sleeve/label; the user fixes boxes; each box becomes a
+- **Group photos**: boxes are found on the server (`identify/segment.py`: discs by
+  darkness + Hough circles, label = middle third; covers by floor colour/texture, touching
+  covers cut along long straight edges). Only when its boxes aren't one size and roughly
+  square does Claude find them (`identify/detect.py`, stage `detect`, needs consent; not
+  counted per record). The user fixes boxes; each box becomes a
   quick-mode draft with its cut-out as `front` (or `label_a`). The backs photo reuses the
   boxes (`back_group`/`back_boxes` → `back` or `label_b`). Originals in `photos/_groups/`.
 - **One way to add records** (`/add`, pages/Scan.tsx), the same for 1 record or many:
   fronts photo → boxes → backs photo → optionally the discs laid out where the covers
   were: side A labels photo (detected, paired with records by position, `pairing.ts`)
-  and side B (flipped in place, same boxes) → records created with all cut-outs and read
-  in one background request → per record: anything missing, and extras (dead wax,
-  inner sleeves, inserts, posters; stored, not read) → queue uploads → local identify →
+  and side B (flipped in place, same boxes) → records created with all cut-outs
+  (`read_later`: `identify_state` 'waiting') → per record: anything missing, and extras
+  (dead wax, inner sleeves, inserts, posters; stored, not read) → queue uploads, the
+  last record asks for one read of the batch (`readBatch`; a batch left waiting is read
+  after `READ_LATER_S` anyway) → local identify →
   each record lands at its level (album / edition / pressing). **No questions, typed
   runouts or release picking in the add flow**: refining is on the record page. A hint
   from the measured label size says what small labels lose; there's no maximum. `/items/:id/capture` only edits a record's

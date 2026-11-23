@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
   api,
+  identifying,
   LEVEL_NAMES,
   SEARCH_FIELDS,
   toCheck,
@@ -342,7 +343,7 @@ export default function Collection() {
 
 function StatusBadge({ item }: { item: ItemSummary }) {
   if (toCheck(item)) return <span className="badge muted-badge">Check pressing</span>;
-  if (item.identify_state === "queued" || item.identify_state === "running")
+  if (identifying(item.identify_state))
     return <span className="badge muted-badge">Identifying…</span>;
   // a pressing is the finished state: only the levels short of it are marked
   if (item.level === "album" || item.level === "edition")
