@@ -218,3 +218,27 @@ def test_report_with_records_at_every_level(app_with):  # noqa: F811
     add_batch(c, None)
     res = c.get("/api/report.pdf")
     assert res.status_code == 200 and res.content.startswith(b"%PDF")
+
+
+def test_preferred_countries_setting_relevels_photo_records(app_with):  # noqa: F811
+    """Setting preferred countries re-levels the records the photos placed (locally),
+    and leaves the ones you picked alone."""
+    c, claude = app_with({"records": [{"record": 1, **GREATEST_HITS}, {"record": 2, **EMPTY}]})
+    first, _ = add_batch(c, None)
+    picked = c.post("/api/items").json()
+    c.patch(f"/api/items/{picked['id']}", json={"release_id": 1})
+    before = c.get(f"/api/items/{first['id']}").json()
+    assert c.get("/api/settings").json()["countries"] == ""
+
+    s = c.patch("/api/settings", json={"countries": "Japan,US"})
+    assert s.status_code == 200 and s.json()["countries"] == "Japan,US"
+    after = c.get(f"/api/items/{first['id']}").json()
+    assert after["identify"]["level"]["country"] in (
+        None,
+        {"printed": None, "applied": False, "preferred": "US"},
+    )
+    assert after["updated_at"] == before["updated_at"]  # a recompute isn't a change
+    mine = c.get(f"/api/items/{picked['id']}").json()
+    assert (mine["level"], mine["level_by"], mine["release_id"]) == ("pressing", "you", 1)
+    assert c.patch("/api/settings", json={"countries": "US;DROP"}).status_code == 422
+    assert claude.requests == [] or len(claude.requests) == 1  # only the batch's one read

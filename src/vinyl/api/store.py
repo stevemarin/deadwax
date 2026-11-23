@@ -190,7 +190,9 @@ TOMBSTONE_CLEARS = (
 )  # discogs_instance_id stays: a re-import mustn't bring back what you deleted
 CAPTURE_MODES = ("quick", "full")
 GRADES = ("M", "NM", "VG+", "VG", "G+", "G", "F", "P")  # Goldmine, best first
-DEFAULT_SETTINGS = {"currency": "USD"}
+# countries: preferred pressing countries, in order, comma-separated Discogs names
+# ("US,Canada"): assumed when the photos don't say where a record was made (levels.py)
+DEFAULT_SETTINGS = {"currency": "USD", "countries": ""}
 # Internal columns the API never returns.
 _PRIVATE = ("identify_json", "tracks", "deleted_at", "runouts_json", "edition_json")
 ROLES = (
@@ -455,12 +457,15 @@ class Store:
                 )
             ]
 
-    def save_identify(self, item_id: str, result: dict) -> None:
+    def save_identify(self, item_id: str, result: dict, touch: bool = True) -> None:
+        """touch=False: a background recompute (e.g. a changed preference), not a change
+        to the record, so it doesn't reorder 'recently changed'."""
+        stamp = ", updated_at=?" if touch else ""
         with self.db.connect() as con:
             con.execute(
-                "UPDATE items SET identify_json=?, identify_state='done', identify_error=NULL, "
-                "updated_at=? WHERE id=? AND deleted_at IS NULL",
-                (json.dumps(result), time.time(), item_id),
+                "UPDATE items SET identify_json=?, identify_state='done', identify_error=NULL"
+                f"{stamp} WHERE id=? AND deleted_at IS NULL",
+                (json.dumps(result), *((time.time(),) if touch else ()), item_id),
             )
 
     def pending_identify(self) -> list[str]:
@@ -533,6 +538,12 @@ class Store:
                 )
             }
         return {**DEFAULT_SETTINGS, **{k: v for k, v in rows.items() if k in DEFAULT_SETTINGS}}
+
+    def preferred_countries(self, user_id: str | None) -> list[str]:
+        if not user_id:
+            return []
+        raw = self.settings(user_id)["countries"]
+        return [c.strip() for c in raw.split(",") if c.strip()]
 
     def update_settings(self, user_id: str, **values: str) -> dict:
         with self.db.connect() as con:

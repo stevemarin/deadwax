@@ -185,6 +185,8 @@ CurrentUser = Annotated[dict, Depends(current_user)]
 
 class SettingsPatch(BaseModel):
     currency: str | None = Field(None, pattern=r"^[A-Z]{3}$")  # ISO 4217
+    # preferred pressing countries, in order, comma-separated Discogs names ("" = none)
+    countries: str | None = Field(None, max_length=300, pattern=r"^[\w .&'()-]*(,[\w .&'()-]+)*$")
 
 
 def create_app(
@@ -281,7 +283,13 @@ def create_app(
                 log_calls(item_id, [{**c, "usage": share}], user_id=user_id)
 
     def finish_identify(item: dict, reading: dict | None, warning: str | None) -> None:
-        result = identify(item, photo_path, discogs, reading=reading)
+        result = identify(
+            item,
+            photo_path,
+            discogs,
+            reading=reading,
+            preferred_countries=store.preferred_countries(item.get("user_id")),
+        )
         if warning:
             result["warnings"].append(warning)
         store.save_identify(item["id"], result)
@@ -1116,7 +1124,29 @@ def create_app(
 
     @app.patch("/api/settings")
     def patch_settings(patch: SettingsPatch, user: CurrentUser):
-        return store.update_settings(user["id"], **patch.model_dump(exclude_none=True))
+        before = store.preferred_countries(user["id"])
+        out = store.update_settings(user["id"], **patch.model_dump(exclude_none=True))
+        if store.preferred_countries(user["id"]) != before:
+            relevel(user["id"])  # the records the photos placed, with the new preference
+        return out
+
+    def relevel(user_id: str) -> None:
+        """Work out again the level of each record the photos placed (not your picks),
+        from its stored identification: local, no Claude."""
+        preferred = store.preferred_countries(user_id)
+        for summary in store.list_items(user_id):
+            item = store.get_item(summary["id"])
+            result = (item or {}).get("identify")
+            if not item or not result or not record_level.recomputable(item):
+                continue
+            lvl = levels.assess(
+                result.get("candidates") or [],
+                printed_country=(result.get("extraction") or {}).get("country"),
+                readings=readings_of(item),
+                preferred=preferred,
+            )
+            store.save_identify(item["id"], {**result, "level": lvl}, touch=False)
+            apply_level(item["id"], {"level": lvl})
 
     @app.get("/api/stats/costs")
     def cost_stats(user: CurrentUser):
@@ -1250,6 +1280,7 @@ def _fill_levels(store: Store, discogs: DiscogsDB) -> None:
                     result.get("candidates") or [],
                     printed_country=(result.get("extraction") or {}).get("country"),
                     readings=readings_of(item),
+                    preferred=store.preferred_countries(item.get("user_id")),
                 )
                 fields = record_level.from_identification(lvl, discogs)
                 fields.setdefault("level_note", "")

@@ -320,6 +320,9 @@ export interface IdentifySummary {
 export interface Settings {
   /** ISO 4217 code for your own values. */
   currency: string;
+  /** Preferred pressing countries, in order, comma-separated Discogs names ("US,Canada"):
+   * assumed when the photos don't say where a record was made. "" = none. */
+  countries: string;
 }
 
 export interface CostStats {

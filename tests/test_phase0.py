@@ -136,7 +136,7 @@ def test_your_values_and_condition(client):
 
 
 def test_settings(client):
-    assert client.get("/api/settings").json() == {"currency": "USD"}
+    assert client.get("/api/settings").json() == {"currency": "USD", "countries": ""}
     assert client.patch("/api/settings", json={"currency": "GBP"}).json()["currency"] == "GBP"
     assert client.get("/api/settings").json()["currency"] == "GBP"
     assert client.patch("/api/settings", json={"currency": "pounds"}).status_code == 422

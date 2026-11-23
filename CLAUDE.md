@@ -129,7 +129,10 @@ Use the Makefile (`make help` lists everything):
   say how far identification got: **album** (shared master; no master = the release),
   **edition** (also same label + catno + country), **pressing** (one release, or entries
   with the same catno and the same recorded runouts). A printed country filters the
-  contenders when any match (the matcher's 3 points never split editions). Short of a
+  contenders when any match (the matcher's 3 points never split editions). Without one,
+  the owner's **preferred countries** (Settings, `user_settings.countries`, in order) are
+  assumed within one album only, and the note says "Assumed US, your preferred country";
+  changing them re-levels the photo-placed records locally (`relevel`, no Claude). Short of a
   pressing, a plain-words `note` says what's left and what differs
   (`pressings.differences`). Stored as `identify.level` and **applied to the record after
   every identification** (`api/record_level.py`): `items.level`, `level_note`,

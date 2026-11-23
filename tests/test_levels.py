@@ -176,3 +176,27 @@ def test_a_secondary_catalog_number_doesnt_make_a_new_edition():
     assert "Asylum 7E-1017, Netherlands" in out["note"] and "AS 43 007" not in out["note"]
     made = L.assess([nl, us], printed_country="Made in U.S.A.")
     assert made["level"] == L.PRESSING and made["release_id"] == 2
+
+
+def test_preferred_country_is_assumed_when_nothing_printed_says():
+    us = cand(1, country="US")
+    ca = cand(2, country="Canada")
+    out = L.assess([ca, us], preferred=["US"])
+    assert out["level"] == L.PRESSING and out["release_id"] == 1
+    assert out["country"] == {"printed": None, "applied": False, "preferred": "US"}
+    assert out["note"].startswith("Assumed US, your preferred country")
+    # in order: the first preferred country that has an edition
+    assert L.assess([ca, us], preferred=["Japan", "Canada", "US"])["release_id"] == 2
+    # a printed country wins
+    printed = L.assess([ca, us], printed_country="Made in Canada", preferred=["US"])
+    assert printed["release_id"] == 2 and "Assumed" not in (printed["note"] or "")
+    # nothing to assume when they're all from it, or none is
+    assert "Assumed" not in (
+        L.assess([us, cand(3, country="US", catno="X 1")], preferred=["US"])["note"] or ""
+    )
+    assert L.assess([ca, us], preferred=["Japan"])["level"] == L.ALBUM
+
+
+def test_preference_never_picks_between_albums():
+    out = L.assess([cand(1, country="Canada"), cand(2, master=200, country="US")], preferred=["US"])
+    assert out["level"] is None and out["release_ids"] == [1, 2]

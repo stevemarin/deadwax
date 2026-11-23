@@ -97,7 +97,14 @@ def read_items(
     return stamped, calls, None
 
 
-def identify(item: dict, photo_path, discogs: DiscogsDB, *, reading: dict | None = None) -> dict:
+def identify(
+    item: dict,
+    photo_path,
+    discogs: DiscogsDB,
+    *,
+    reading: dict | None = None,
+    preferred_countries: list[str] | tuple[str, ...] = (),
+) -> dict:
     """Match the item from barcodes, its reading (`reading`, else the one stored on
     the item) and typed runouts. No Claude calls."""
     started = time.time()
@@ -137,7 +144,10 @@ def identify(item: dict, photo_path, discogs: DiscogsDB, *, reading: dict | None
     result["groups"] = pressings.groups([c for c in cands_out if c["id"] in set(close)])
     # album / edition / pressing: what the record can be kept as without anyone picking
     result["level"] = levels.assess(
-        cands_out, printed_country=ev.country, readings=list(ev.runouts)
+        cands_out,
+        printed_country=ev.country,
+        readings=list(ev.runouts),
+        preferred=preferred_countries,
     )
     result["narrow"] = (
         pressings.start(cands_out, close, skip=pressings.known_from(ev), readings=list(ev.runouts))

@@ -11,6 +11,26 @@ import {
 import { currencyChanged } from "../currency";
 
 const CURRENCIES = ["USD", "EUR", "GBP", "CAD", "AUD", "JPY", "SEK", "NOK", "DKK", "CHF", "NZD"];
+// Discogs's country names, the commonest for vinyl first (any other can't be picked here
+// yet, but the API takes it).
+const COUNTRIES = [
+  "US",
+  "UK",
+  "Canada",
+  "Germany",
+  "Europe",
+  "Netherlands",
+  "France",
+  "Italy",
+  "Japan",
+  "Australia",
+  "New Zealand",
+  "Spain",
+  "Sweden",
+  "Brazil",
+  "Mexico",
+  "UK & Europe",
+];
 const MODE_LABELS: Record<string, string> = {
   quick: "Quick scans",
   full: "Full scans",
@@ -49,6 +69,16 @@ export default function Settings() {
       const s = await api.updateSettings({ currency });
       setSettings(s);
       currencyChanged(s.currency);
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+
+  const preferred = (settings?.countries ?? "").split(",").filter(Boolean);
+  const toggleCountry = async (c: string) => {
+    const next = preferred.includes(c) ? preferred.filter((x) => x !== c) : [...preferred, c];
+    try {
+      setSettings(await api.updateSettings({ countries: next.join(",") }));
     } catch (e) {
       setError((e as Error).message);
     }
@@ -111,6 +141,30 @@ export default function Settings() {
         </label>
         <p className="muted small">
           Changing it doesn't convert anything — it's just the label on the numbers you enter.
+        </p>
+        <div className="field">
+          <span className="muted small">Preferred pressing countries</span>
+          <div className="add-more" role="group" aria-label="Preferred pressing countries">
+            {[...preferred, ...COUNTRIES.filter((c) => !preferred.includes(c))].map((c) => {
+              const n = preferred.indexOf(c);
+              return (
+                <button
+                  key={c}
+                  className="chip"
+                  aria-pressed={n >= 0}
+                  disabled={!settings}
+                  onClick={() => toggleCountry(c)}
+                >
+                  {n >= 0 ? `${n + 1}. ${c} ✓` : c}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+        <p className="muted small">
+          When the photos don't say where a record was made, it's assumed to be from your first
+          preferred country that has an edition of the album — and the record says so. A printed
+          “Made in …” always wins, and records whose release you picked aren't changed.
         </p>
         <a className="btn" href={api.reportUrl} download>
           Download collection report (PDF)

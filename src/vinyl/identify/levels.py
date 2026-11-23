@@ -155,7 +155,11 @@ def _plural(n: int, word: str) -> str:
 
 
 def assess(
-    cands: list[dict], *, printed_country: str | None = None, readings: list | None = None
+    cands: list[dict],
+    *,
+    printed_country: str | None = None,
+    readings: list | None = None,
+    preferred: list[str] | tuple[str, ...] = (),
 ) -> dict:
     """The level the candidates support (rank order, each with 'score'; the shape
     `service.identify` stores). Returns
@@ -165,7 +169,9 @@ def assess(
         release_id    the pressing (level 'pressing' only; the best-ranked entry)
         edition       {label, catno, country, release_ids} (edition and pressing)
         release_ids   the contenders the level rests on
-        country       {printed, applied}: the printed country and whether it filtered
+        country       {printed, applied, preferred?}: the printed country and whether
+                      it filtered; `preferred` when the owner's preferred country was
+                      assumed instead (nothing printed said where it was made)
         note          plain words: what's left and what tells it apart (None at pressing
                       level from a single entry)
         runouts_checked  a runout (read or typed) was part of the evidence
@@ -202,6 +208,24 @@ def assess(
     out["level"] = ALBUM
     out["master_id"] = top.get("master_id") or None
 
+    # Nothing printed said where it was made: assume the owner's preferred country (the
+    # first one any edition is from), within this album only, and say so in the note.
+    assumed = None
+    if preferred and not (out["country"] or {}).get("applied"):
+        for pref in preferred:
+            same = [c for c in close if country_matches(pref, c.get("country"))]
+            if same and len(same) < len(close):
+                close, assumed = same, pref
+                out["release_ids"] = [c["id"] for c in close]
+                out["country"] = {
+                    **(out["country"] or {"printed": None, "applied": False}),
+                    "preferred": pref,
+                }
+                top = close[0]
+                break
+            if same:
+                break  # they're all from it already: nothing to assume
+
     editions: dict = {}
     for c in close:
         editions.setdefault(edition_key(c), []).append(c)
@@ -222,15 +246,16 @@ def assess(
         ]
         tell = f" They differ by {_and(differ)}." if differ else ""
         hint = ""
-        if out["country"] and not out["country"]["applied"]:
-            hint = f" None of them is from “{printed_country}” as printed."
-        elif not out["country"]:
+        printed = (out["country"] or {}).get("printed")
+        if printed and not out["country"]["applied"]:
+            hint = f" None of them is from “{printed}” as printed."
+        elif not printed:
             hint = " A “Made in …” on the back or label would narrow it."
         out["note"] = (
             f"Album: {_album_name(top)}. {_plural(len(editions), 'possible edition')}: "
             f"{'; '.join(listed)}{more}.{tell}{hint}"
         )
-        return out
+        return _assumed(out, assumed)
 
     out["level"] = EDITION
     out["edition"] = {
@@ -249,7 +274,7 @@ def assess(
         if covers_only:
             notes.append("Matched from the photos; the runouts weren't checked.")
         out["note"] = " ".join(notes) or None
-        return out
+        return _assumed(out, assumed)
     differ = pressings.differences(close, [c["id"] for c in close], readings)
     tell = (
         f" They differ by {'; '.join(differ)}."
@@ -261,4 +286,15 @@ def assess(
         f"{_plural(len(close), 'possible pressing')}{_years(close)}.{tell} "
         "Refine with the runouts, or keep it at this edition if yours isn't in Discogs."
     )
+    return _assumed(out, assumed)
+
+
+def _assumed(out: dict, country: str | None) -> dict:
+    """Say in the note that the country was assumed from the owner's preference."""
+    if country:
+        said = (
+            f"Assumed {country}, your preferred country: nothing in the photos said where "
+            "it was made."
+        )
+        out["note"] = f"{said} {out['note']}" if out["note"] else said
     return out
