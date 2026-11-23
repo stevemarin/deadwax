@@ -318,6 +318,46 @@ RUNOUT_HINT = (
 MAX_QUESTIONS = 3  # then pick from what's left
 
 
+_DIFFERENCE_NAMES = {
+    "label_colour": "label colour",
+    "label": "label",
+    "country": "country",
+    "mark:plant": "pressing plant",
+    "mark:studio": "mastering studio",
+    "mark:engineer": "cutting engineer",
+}
+MAX_SHOWN = 3  # values named per difference: "pressing plant (Pitman, Terre Haute, …)"
+
+
+def differences(cands: list[dict], ids: list[int], readings: list | None = None) -> list[str]:
+    """What tells these candidates apart, in plain words and question order, for the
+    note on a record that isn't down to one pressing: ['side A matrix', 'pressing
+    plant (Pitman, Terre Haute)', 'runout stamps']. Only attributes that at least two
+    of them record differently."""
+    keep = set(ids)
+    pool = [c for c in cands if c["id"] in keep]
+    out: list[str] = []
+    for key, _, values in _attrs(pool, set(), readings or []):
+        seen = sorted({v for vs in values.values() if vs for v in vs})
+        if len(seen) < 2:
+            continue
+        if key.startswith("matrix:"):
+            name = f"side {key.split(':')[1]} matrix"
+        elif key.startswith("stamp:"):
+            name = "runout stamps"
+        elif key.startswith("format:"):
+            name = key.split(":")[1].lower()
+        else:
+            name = _DIFFERENCE_NAMES.get(key, key)
+            if key.startswith("mark:"):  # '“T1” or “T” (Columbia ..., Terre Haute)' -> name
+                seen = [re.sub(r"^.*\((.*)\)$", r"\1", s) for s in seen]
+            more = ", …" if len(seen) > MAX_SHOWN else ""
+            name += f" ({', '.join(seen[:MAX_SHOWN])}{more})"
+        if name not in out:
+            out.append(name)
+    return out
+
+
 def _cost(opts: list[dict]) -> float:
     """Expected candidates left after answering (options weighted by their size)."""
     sizes = [len(o["release_ids"]) for o in opts]

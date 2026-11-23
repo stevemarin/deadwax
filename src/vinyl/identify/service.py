@@ -24,7 +24,7 @@ from pathlib import Path
 
 from vinyl.api.discogs_db import DiscogsDB, NotBuilt
 
-from . import barcodes, extract, pressings
+from . import barcodes, extract, levels, pressings
 from .match import Evidence, assess, funnel, match
 
 ROLE_LABELS = {
@@ -113,6 +113,10 @@ def identify(item: dict, photo_path, discogs: DiscogsDB, *, reading: dict | None
     cands_out = result["candidates"]
     close = result["assessment"].get("release_ids") or []
     result["groups"] = pressings.groups([c for c in cands_out if c["id"] in set(close)])
+    # album / edition / pressing: what the record can be kept as without anyone picking
+    result["level"] = levels.assess(
+        cands_out, printed_country=ev.country, readings=list(ev.runouts)
+    )
     result["narrow"] = (
         pressings.start(cands_out, close, skip=pressings.known_from(ev), readings=list(ev.runouts))
         if result["assessment"].get("verdict") in ("pressing", "ambiguous")

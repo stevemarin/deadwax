@@ -1,0 +1,251 @@
+"""How far the identification got: album, edition or pressing (docs/plan-covers-first).
+
+The matcher ranks Discogs releases; this says what its contenders (those within
+`TOP_GROUP_MARGIN` of the best) agree on, so a record can be kept at the level the photos
+support instead of waiting for someone to pick a release:
+
+- **album**: they share a master (or are one release with no master);
+- **edition**: they also share label + catalog number + country;
+- **pressing**: one release is left, or entries that are the same pressing entered more
+  than once (same catalog number and the same recorded runouts).
+
+A printed country ("Made in England") filters the contenders to that country when any of
+them match it. The matcher gives country only 3 points, under the contender window, so
+without this it never splits editions; on 300 real releases it turned 61 of 77
+album-only results into one edition (step 0 of the plan).
+
+Anything short of a pressing gets a note in plain words saying what's left and what tells
+it apart, for the record until its owner chooses to refine it. Pure functions: no DB, no
+Claude.
+"""
+
+from __future__ import annotations
+
+import re
+
+from vinyl.discogs import normalize as N
+
+from . import pressings
+from .match import TOP_GROUP_MARGIN
+
+ALBUM, EDITION, PRESSING = "album", "edition", "pressing"
+LEVELS = (ALBUM, EDITION, PRESSING)
+MAX_LISTED = 4  # albums / editions named in a note
+
+# Printed forms -> Discogs's country names. Discogs uses 'UK', 'US', 'Germany', and
+# compounds like 'UK & Europe' or 'USA & Canada'.
+_COUNTRY_ALIASES = {
+    "UK": "UK",
+    "U K": "UK",
+    "ENGLAND": "UK",
+    "GREAT BRITAIN": "UK",
+    "GB": "UK",
+    "BRITAIN": "UK",
+    "UNITED KINGDOM": "UK",
+    "SCOTLAND": "UK",
+    "US": "US",
+    "U S": "US",
+    "USA": "US",
+    "U S A": "US",
+    "UNITED STATES": "US",
+    "UNITED STATES OF AMERICA": "US",
+    "AMERICA": "US",
+    "HOLLAND": "NETHERLANDS",
+    "THE NETHERLANDS": "NETHERLANDS",
+    "WEST GERMANY": "GERMANY",
+    "W GERMANY": "GERMANY",
+    "WESTERN GERMANY": "GERMANY",
+    "GERMAN FEDERAL REPUBLIC": "GERMANY",
+    "DEUTSCHLAND": "GERMANY",
+    "EEC": "EUROPE",
+    "E E C": "EUROPE",
+    "EU": "EUROPE",
+    "FRANCE": "FRANCE",
+    "ITALIA": "ITALY",
+    "ESPANA": "SPAIN",
+    "NIPPON": "JAPAN",
+}
+_PRINTED = re.compile(
+    r"^(MADE|PRINTED|MANUFACTURED|PRESSED|FABRIQUE|HERGESTELLT)( AND \w+)?( IN)?\s+"
+)
+
+
+def country_key(text: str | None) -> str | None:
+    """'Made in England' / 'U.K.' / 'UK' -> 'UK'; 'Printed in U.S.A.' -> 'US'."""
+    if not text:
+        return None
+    t = re.sub(r"[^A-Z ]+", " ", N.fold(text)).strip()
+    t = re.sub(r"\s+", " ", _PRINTED.sub("", t)).strip()
+    return _COUNTRY_ALIASES.get(t, t) or None
+
+
+def country_matches(printed: str | None, discogs: str | None) -> bool:
+    """Does a release's Discogs country include the printed one ('UK & Europe' has UK)?"""
+    want = country_key(printed)
+    if not want or not discogs:
+        return False
+    return any(country_key(part) == want for part in re.split(r"\s*(?:&|,|/)\s*", discogs))
+
+
+def contenders(cands: list[dict]) -> list[dict]:
+    """Candidates (rank order, with 'score') within the margin of the best."""
+    if not cands:
+        return []
+    top = cands[0]["score"]
+    return [c for c in cands if top - c["score"] < TOP_GROUP_MARGIN]
+
+
+def album_key(c: dict) -> int | tuple[str, int]:
+    """The master, or the release itself when Discogs has no master for it."""
+    return c.get("master_id") or ("release", c["id"])
+
+
+def edition_key(c: dict) -> tuple:
+    return (
+        album_key(c),
+        N.fold(c.get("label") or "").strip(),
+        N.catno_key(c.get("catno")),
+        c.get("country") or None,
+    )
+
+
+def _one_pressing(close: list[dict]) -> bool:
+    """One release, or several entries of the same pressing (pressings.groups: same
+    catalog number and the same recorded runouts; without runouts we can't tell)."""
+    if len(close) == 1:
+        return True
+    gs = pressings.groups(close)
+    return len(gs) == 1 and gs[0]["runouts"] and set(gs[0]["ids"]) == {c["id"] for c in close}
+
+
+def _album_name(c: dict) -> str:
+    return f"{c.get('artist') or '?'} – {c.get('title') or '?'}"
+
+
+def _edition_name(c: dict) -> str:
+    bits = [c.get("label"), c.get("catno")]
+    name = " ".join(b for b in bits if b) or "no label or catalog number"
+    return f"{name}, {c['country']}" if c.get("country") else name
+
+
+def _years(cs: list[dict]) -> str:
+    ys = sorted({c["year"] for c in cs if c.get("year")})
+    if not ys:
+        return ""
+    return f" ({ys[0]})" if len(ys) == 1 else f" ({ys[0]}–{ys[-1]})"
+
+
+def _and(words: list[str]) -> str:
+    return words[0] if len(words) == 1 else f"{', '.join(words[:-1])} and {words[-1]}"
+
+
+def _plural(n: int, word: str) -> str:
+    return f"{n} {word}{'s' * (n != 1)}"
+
+
+def assess(
+    cands: list[dict], *, printed_country: str | None = None, readings: list | None = None
+) -> dict:
+    """The level the candidates support (rank order, each with 'score'; the shape
+    `service.identify` stores). Returns
+
+        level         'album' | 'edition' | 'pressing' | None
+        master_id     the album's master (None: no master, or no level)
+        release_id    the pressing (level 'pressing' only; the best-ranked entry)
+        edition       {label, catno, country, release_ids} (edition and pressing)
+        release_ids   the contenders the level rests on
+        country       {printed, applied}: the printed country and whether it filtered
+        note          plain words: what's left and what tells it apart (None at pressing
+                      level from a single entry)
+    """
+    out: dict = {
+        "level": None,
+        "master_id": None,
+        "release_id": None,
+        "edition": None,
+        "release_ids": [],
+        "country": None,
+        "note": None,
+    }
+    close = contenders(cands)
+    if not close:
+        return out
+    if printed_country:
+        same = [c for c in close if country_matches(printed_country, c.get("country"))]
+        out["country"] = {"printed": printed_country, "applied": bool(same)}
+        if same:
+            close = same
+    out["release_ids"] = [c["id"] for c in close]
+
+    albums: dict = {}
+    for c in close:
+        albums.setdefault(album_key(c), c)
+    if len(albums) > 1:
+        shown = "; ".join(_album_name(c) for c in list(albums.values())[:MAX_LISTED])
+        more = " …" if len(albums) > MAX_LISTED else ""
+        out["note"] = f"Could be {len(albums)} albums: {shown}{more}."
+        return out
+    top = close[0]
+    out["level"] = ALBUM
+    out["master_id"] = top.get("master_id") or None
+
+    editions: dict = {}
+    for c in close:
+        editions.setdefault(edition_key(c), []).append(c)
+    if len(editions) > 1:
+        listed = [
+            f"{_edition_name(cs[0])}{_years(cs)}" for cs in list(editions.values())[:MAX_LISTED]
+        ]
+        more = " …" if len(editions) > MAX_LISTED else ""
+        firsts = [cs[0] for cs in editions.values()]
+        differ = [
+            name
+            for name, key in (
+                ("label", lambda c: N.fold(c.get("label") or "").strip()),
+                ("catalog number", lambda c: N.catno_key(c.get("catno"))),
+                ("country", lambda c: c.get("country")),
+            )
+            if len({key(c) for c in firsts}) > 1
+        ]
+        tell = f" They differ by {_and(differ)}." if differ else ""
+        hint = ""
+        if out["country"] and not out["country"]["applied"]:
+            hint = f" None of them is from “{printed_country}” as printed."
+        elif not out["country"]:
+            hint = " A “Made in …” on the back or label would narrow it."
+        out["note"] = (
+            f"Album: {_album_name(top)}. {_plural(len(editions), 'possible edition')}: "
+            f"{'; '.join(listed)}{more}.{tell}{hint}"
+        )
+        return out
+
+    out["level"] = EDITION
+    out["edition"] = {
+        "label": top.get("label"),
+        "catno": top.get("catno"),
+        "country": top.get("country"),
+        "release_ids": [c["id"] for c in close],
+    }
+    covers_only = not any(text for _, text in readings or [])
+    if _one_pressing(close):
+        out["level"] = PRESSING
+        out["release_id"] = top["id"]
+        notes = []
+        if len(close) > 1:
+            notes.append(f"Discogs lists this pressing {len(close)} times.")
+        if covers_only:
+            notes.append("Matched from the photos; the runouts weren't checked.")
+        out["note"] = " ".join(notes) or None
+        return out
+    differ = pressings.differences(close, [c["id"] for c in close], readings)
+    tell = (
+        f" They differ by {'; '.join(differ)}."
+        if differ
+        else " Discogs records nothing that tells them apart."
+    )
+    out["note"] = (
+        f"Edition: {_edition_name(top)}. "
+        f"{_plural(len(close), 'possible pressing')}{_years(close)}.{tell} "
+        "Refine with the runouts, or keep it at this edition if yours isn't in Discogs."
+    )
+    return out
