@@ -112,6 +112,9 @@ class ItemPatch(BaseModel):
     sleeve_grade: Grade | None = None
     # Runouts you typed, one per side. Replaces what was there; [] / null clears.
     runouts: list[RunoutIn] | None = Field(None, max_length=12)
+    # true: your pressing isn't in Discogs, keep the record at its album / edition
+    # (identification won't change it); false: let identification decide again.
+    keep_level: bool | None = None
 
 
 class PhotoPatch(BaseModel):
@@ -778,6 +781,20 @@ def create_app(
             fields["runouts_json"] = json.dumps(typed, ensure_ascii=False) if typed else None
         if fields.get("status") not in (None, "draft", "confirmed", "unmatched"):
             raise HTTPException(422, "bad status")
+        redo_level = False
+        if "keep_level" in fields:
+            keep = fields.pop("keep_level")
+            level = item.get("level")
+            if keep:
+                if level not in ("album", "edition") or item.get("release_id"):
+                    raise HTTPException(409, "only an album or edition can be kept")
+                fields["level_by"] = record_level.YOU
+                fields["level_note"] = f"Kept as this {level}: your pressing isn't in Discogs." + (
+                    " Your runouts are on the record." if item.get("runouts") else ""
+                )
+            elif item.get("level_by") == record_level.YOU and not item.get("release_id"):
+                fields["level_by"] = record_level.PHOTOS
+                redo_level = True
         if fields.get("release_id") is not None:
             # copy display fields from Discogs so the collection lists without it
             try:
@@ -805,6 +822,9 @@ def create_app(
                     else "corrected"
                 )
         updated = store.update_item(item_id, **fields)
+        if redo_level and updated:
+            apply_level(item_id, updated.get("identify") or {})  # back to what the photos say
+            updated = store.get_item(item_id)
         return with_extras(updated, user) if updated else updated
 
     @app.delete("/api/items/{item_id}", status_code=204)

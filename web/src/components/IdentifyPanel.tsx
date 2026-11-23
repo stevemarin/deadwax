@@ -42,6 +42,7 @@ export default function IdentifyPanel({
   onChoose,
   autoRun = false,
   runKey = 0,
+  onViewPhoto,
 }: {
   item: Item;
   onItem: (item: Item) => void;
@@ -50,6 +51,8 @@ export default function IdentifyPanel({
   autoRun?: boolean;
   /** Change it (from 0) to match again (e.g. runouts were just typed). */
   runKey?: number;
+  /** Open one of the record's photos (dead wax shown beside a runout question). */
+  onViewPhoto?: (photoId: string) => void;
 }) {
   const [busy, setBusy] = useState<null | "match" | "read">(null);
   const [error, setError] = useState<string | null>(null);
@@ -204,7 +207,13 @@ export default function IdentifyPanel({
           ))}
           <WhatWasRead result={result} />
           {narrow && (
-            <QuestionCard item={item} result={result} onItem={onItem} onChoose={onChoose} />
+            <QuestionCard
+              item={item}
+              result={result}
+              onItem={onItem}
+              onChoose={onChoose}
+              onViewPhoto={onViewPhoto}
+            />
           )}
           {result.funnel && <FunnelLine f={result.funnel} />}
           {result.candidates.length > 0 && <Candidates result={result} onChoose={onChoose} />}
@@ -222,11 +231,13 @@ function QuestionCard({
   result,
   onItem,
   onChoose,
+  onViewPhoto,
 }: {
   item: Item;
   result: IdentifyResult;
   onItem: (i: Item) => void;
   onChoose: (id: number) => void;
+  onViewPhoto?: (photoId: string) => void;
 }) {
   const n = result.narrow!;
   const [busy, setBusy] = useState(false);
@@ -249,6 +260,11 @@ function QuestionCard({
   const answer = (option: number | null) => send(() => api.answer(item.id, option));
   const undo = () => send(() => api.undoAnswer(item.id));
   const runoutQ = /^(matrix|mark|stamp):/.test(n.question?.key ?? "");
+  // your dead-wax photos beside a runout question: read it from the photo, not the vinyl
+  const side = n.question?.key.match(/^matrix:([A-F])$/)?.[1]?.toLowerCase();
+  const deadWax = runoutQ
+    ? item.photos.filter((p) => (side ? p.role === `runout_${side}` : p.role.startsWith("runout_")))
+    : [];
 
   return (
     <div className="compare">
@@ -298,10 +314,27 @@ function QuestionCard({
             {left} pressings still fit. To narrow them down:
           </p>
           <p className="q">{n.question.text}</p>
-          {n.question.hint && (
-            <p className="muted small" style={{ marginTop: 0 }}>
-              {n.question.hint}
-            </p>
+          {deadWax.length > 0 ? (
+            <div className="deadwax" aria-label="Your dead-wax photos">
+              {deadWax.map((p) => (
+                <button key={p.id} onClick={() => onViewPhoto?.(p.id)} aria-label="Open photo">
+                  <img src={p.thumb} alt="" />
+                </button>
+              ))}
+            </div>
+          ) : (
+            n.question.hint && (
+              <p className="muted small" style={{ marginTop: 0 }}>
+                {n.question.hint}
+                {runoutQ && (
+                  <>
+                    {" "}
+                    Or <Link to={`/items/${item.id}/capture`}>photograph the dead wax</Link> and
+                    read it from the photo.
+                  </>
+                )}
+              </p>
+            )
           )}
           <div className="row">
             {n.question.options.map((o, i) => (

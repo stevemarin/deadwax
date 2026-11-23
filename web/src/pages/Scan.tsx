@@ -9,7 +9,7 @@ import {
   type Group,
   type Item,
   type ItemSummary,
-  type Level,
+  LEVEL_NAMES,
   type Role,
 } from "../api";
 import { takePhoto } from "../capture";
@@ -63,11 +63,6 @@ const LAYOUTS: Record<number, [number, number]> = {
   3: [3, 1],
   4: [2, 2],
   6: [3, 2],
-};
-const LEVEL_NAMES: Record<Level, string> = {
-  album: "Album",
-  edition: "Edition",
-  pressing: "Pressing",
 };
 
 function grid(count: number): Found[] {

@@ -2,19 +2,23 @@ import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
   api,
+  LEVEL_NAMES,
   SEARCH_FIELDS,
   toCheck,
   type CollectionSearch,
-  type ItemStatus,
   type ItemSummary,
+  type Level,
   type SearchField,
 } from "../api";
 
-type Filter = "all" | ItemStatus | "check";
+type Filter = "all" | "draft" | "unmatched" | Level | "check";
 const FILTERS: { key: Filter; label: string }[] = [
   { key: "all", label: "All" },
   { key: "draft", label: "To identify" },
-  { key: "confirmed", label: "Identified" },
+  // how far identification got (identify/levels.py)
+  { key: "album", label: "Album" },
+  { key: "edition", label: "Edition" },
+  { key: "pressing", label: "Pressing" },
   { key: "unmatched", label: "Unmatched" },
   { key: "check", label: "To check" }, // imported from Discogs, not yet photographed
 ];
@@ -171,7 +175,12 @@ export default function Collection() {
   const searching = query !== "";
   const base = searching ? (found?.items ?? null) : items;
   const inFilter = (i: ItemSummary, f: Filter) =>
-    f === "all" || (f === "check" ? toCheck(i) : i.status === f);
+    f === "all" ||
+    (f === "check"
+      ? toCheck(i)
+      : f === "draft" || f === "unmatched"
+        ? i.status === f
+        : i.level === f);
   const counts = (s: Filter) => base?.filter((i) => inFilter(i, s)).length ?? 0;
   const shown = sorted(base?.filter((i) => inFilter(i, filter)) ?? [], sort.key, sort.desc);
   const fieldChips = found
@@ -335,9 +344,9 @@ function StatusBadge({ item }: { item: ItemSummary }) {
   if (toCheck(item)) return <span className="badge muted-badge">Check pressing</span>;
   if (item.identify_state === "queued" || item.identify_state === "running")
     return <span className="badge muted-badge">Identifying…</span>;
+  // a pressing is the finished state: only the levels short of it are marked
+  if (item.level === "album" || item.level === "edition")
+    return <span className={`badge level-${item.level}`}>{LEVEL_NAMES[item.level]}</span>;
   if (item.status !== "draft") return null;
-  if (item.identify_summary?.verdict === "confident")
-    return <span className="badge ok-badge">Match found</span>;
-  if (item.identify_summary?.question) return <span className="badge">1 question</span>;
   return <span className="badge">Identify</span>;
 }

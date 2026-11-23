@@ -137,7 +137,12 @@ Use the Makefile (`make help` lists everything):
   or `discogs` (imported), and only `photos` levels change. `release_id` is set **only
   for a pressing**; an album/edition record shows `album_release_id` (the master's main
   release if vinyl, else the best contender) with the master's original year, and an
-  album has no label/catno. Unmatched records are left alone.
+  album has no label/catno. Unmatched records are left alone. The UI shows the level
+  (collection filters and badges; the record page's level panel): an album/edition
+  record shows only what its pressings share and offers **Refine** (questions,
+  candidates, search, typed runouts, dead-wax photos beside runout questions) and **"Not
+  in Discogs: keep it"** (`keep_level`: `level_by` → `you`; `false` hands it back to
+  identification). The report states each record's level.
 
 ### Claude
 

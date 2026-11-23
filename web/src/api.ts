@@ -357,7 +357,17 @@ export type ItemPatch = Partial<
     | "sleeve_grade"
     | "runouts"
   >
->;
+> & {
+  /** true: your pressing isn't in Discogs, keep the record at its album / edition;
+   * false: let identification decide again. */
+  keep_level?: boolean;
+};
+
+export const LEVEL_NAMES: Record<Level, string> = {
+  album: "Album",
+  edition: "Edition",
+  pressing: "Pressing",
+};
 
 export interface SearchResult {
   id: number;

@@ -32,6 +32,12 @@ FONT_CANDIDATES = [
     "/System/Library/Fonts/Supplemental/Arial Unicode.ttf",
 ]
 # Photos shown per record, in this order (as many as fit on one row).
+# Records identified short of a pressing (identify/levels.py), in the report's words.
+LEVEL_LINES = {
+    "album": "Identified to the album; the edition and pressing aren't determined.",
+    "edition": "Identified to the edition (label, catalog number, country); the exact "
+    "pressing isn't determined.",
+}
 REPORT_ROLES = ("front", "label_a", "label_b", "runout_a", "runout_b")
 THUMB_PX = 360  # small JPEGs keep a 500-record report to a sensible size
 DISCLAIMER = (
@@ -198,7 +204,7 @@ def build(items: list[dict], currency: str, photo_path, discogs: DiscogsDB) -> b
         place = " · ".join(
             str(x)
             for x in [
-                bits.get("country"),
+                bits.get("country") or (item.get("edition") or {}).get("country"),
                 N.release_date(item.get("released"), item.get("year")) or item.get("year"),
             ]
             if x
@@ -212,6 +218,10 @@ def build(items: list[dict], currency: str, photo_path, discogs: DiscogsDB) -> b
             )
             cert = CERTAINTY.get(item.get("match_confidence") or "", "Not measured")
             lines.append(f"Match: {cert}. {item.get('match_basis') or ''}".strip())
+        elif item.get("level") in LEVEL_LINES:
+            lines.append(LEVEL_LINES[item["level"]])
+            if item.get("level_note"):
+                lines.append(item["level_note"])
         else:
             lines.append("Not yet identified to a Discogs release.")
         lines += [

@@ -189,3 +189,32 @@ def test_backfill_gives_older_records_a_level(app_with, collection_db):  # noqa:
     assert (got[picked["id"]]["level"], got[picked["id"]]["level_by"]) == ("pressing", "you")
     assert got[second["id"]]["level"] is None and got[second["id"]]["level_note"] == ""
     assert claude2.requests == []
+
+
+def test_keep_it_as_this_edition(app_with):  # noqa: F811
+    """Your pressing isn't in Discogs: keep the record at its edition, so identifying
+    again leaves it alone; and let identification decide again."""
+    c, _ = app_with({"records": [{"record": 1, **GREATEST_HITS}, {"record": 2, **EMPTY}]})
+    first, second = add_batch(c, None)
+    url = f"/api/items/{first['id']}"
+    kept = c.patch(url, json={"keep_level": True}).json()
+    assert (kept["level"], kept["level_by"]) == ("edition", "you")
+    assert kept["level_note"].startswith("Kept as this edition: your pressing isn't in Discogs.")
+    c.patch(url, json={"runouts": [{"side": "A", "text": "AL 31350-2C PIT"}]})
+    again = c.post(f"{url}/identify").json()
+    assert (again["level"], again["release_id"]) == ("edition", None)  # left alone
+
+    back = c.patch(url, json={"keep_level": False}).json()
+    assert back["level_by"] == "photos"
+    assert (back["level"], back["release_id"]) == ("pressing", 5)  # what the photos + runout say
+
+    # only an album or edition can be kept
+    assert c.patch(url, json={"keep_level": True}).status_code == 409
+    assert c.patch(f"/api/items/{second['id']}", json={"keep_level": True}).status_code == 409
+
+
+def test_report_with_records_at_every_level(app_with):  # noqa: F811
+    c, _ = app_with({"records": [{"record": 1, **GREATEST_HITS}, {"record": 2, **EMPTY}]})
+    add_batch(c, None)
+    res = c.get("/api/report.pdf")
+    assert res.status_code == 200 and res.content.startswith(b"%PDF")

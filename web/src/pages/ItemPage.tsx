@@ -5,6 +5,7 @@ import {
   ApiError,
   formatReleaseDate,
   GRADES,
+  LEVEL_NAMES,
   MATCH_CONFIDENCE,
   ROLE_LABELS,
   type Grade,
@@ -37,6 +38,7 @@ export default function ItemPage() {
   const [runKey, setRunKey] = useState(0); // bump to identify again
   const [error, setError] = useState<string | null>(null);
   const [rematch, setRematch] = useState(false);
+  const [refining, setRefining] = useState(false);
 
   useEffect(() => {
     if (id)
@@ -71,6 +73,15 @@ export default function ItemPage() {
   };
 
   const matched = item.release_id !== null && !rematch;
+  // known as an album or edition: its details stand in from a representative release,
+  // and refining (questions, candidates, search, runouts) opens on request
+  const partial =
+    !matched && item.release_id === null && (item.level === "album" || item.level === "edition");
+  const keep = async (keepLevel: boolean) => {
+    setItem(await api.updateItem(item.id, { keep_level: keepLevel }));
+    setRefining(false);
+  };
+  const view = (photoId: string) => setViewing(photoId);
 
   return (
     <div className="page">
@@ -100,19 +111,38 @@ export default function ItemPage() {
         </Link>
       </div>
 
+      <LevelPanel
+        item={item}
+        refining={refining}
+        onRefine={partial ? () => setRefining((r) => !r) : undefined}
+        onKeep={partial ? keep : undefined}
+      />
       <ImportNote item={item} />
       {item.wantlist && <WantlistNote match={item.wantlist} owned={item.release_id !== null} />}
 
       {toCheck(item) && matched && (item.photos.length > 0 || item.runouts.length > 0) && (
-        <IdentifyPanel
-          item={item}
-          onItem={setItem}
-          onChoose={choose}
-          autoRun={autoRun}
-        />
+        <IdentifyPanel item={item} onItem={setItem} onChoose={choose} autoRun={autoRun} />
       )}
       {matched ? (
         <ReleaseDetails releaseId={item.release_id!} onChange={() => setRematch(true)} />
+      ) : partial ? (
+        <>
+          {refining && (
+            <>
+              <IdentifyPanel
+                item={item}
+                onItem={setItem}
+                onChoose={choose}
+                runKey={runKey}
+                onViewPhoto={view}
+              />
+              <Identify item={item} onChoose={choose} />
+            </>
+          )}
+          {item.album_release_id !== null && (
+            <ReleaseDetails releaseId={item.album_release_id} standIn={item.level!} />
+          )}
+        </>
       ) : (
         <>
           <IdentifyPanel
@@ -121,6 +151,7 @@ export default function ItemPage() {
             onChoose={choose}
             autoRun={autoRun}
             runKey={runKey}
+            onViewPhoto={view}
           />
           <Identify
             item={item}
@@ -133,7 +164,14 @@ export default function ItemPage() {
       <RunoutsSection
         item={item}
         onItem={setItem}
-        onIdentify={!matched || toCheck(item) ? () => setRunKey((k) => k + 1) : undefined}
+        onIdentify={
+          !matched || toCheck(item)
+            ? () => {
+                if (partial) setRefining(true);
+                setRunKey((k) => k + 1);
+              }
+            : undefined
+        }
       />
 
       <YourCopy item={item} onItem={setItem} />
@@ -218,6 +256,76 @@ function RunoutsSection({
         </button>
       )}
       {error && <p className="err small">{error}</p>}
+    </section>
+  );
+}
+
+/** How far identification got (album, edition or pressing), what's unresolved, who
+ *  decided, and — for an album or edition — refining it, or keeping it there because
+ *  the pressing isn't in Discogs (docs/plan-covers-first-2026-11-22.md). */
+function LevelPanel({
+  item,
+  refining,
+  onRefine,
+  onKeep,
+}: {
+  item: Item;
+  refining: boolean;
+  onRefine?: () => void;
+  onKeep?: (keep: boolean) => void;
+}) {
+  if (!item.level) {
+    // not identified yet; the note may still say why ("Could be 2 albums: …")
+    return item.level_note ? <p className="notice small">{item.level_note}</p> : null;
+  }
+  const where = [item.edition?.label ?? item.label, item.edition?.catno ?? item.catno]
+    .filter(Boolean)
+    .join(" ");
+  const facts = item.level === "album" ? [] : [where, item.edition?.country].filter(Boolean);
+  const who =
+    item.level_by === "photos"
+      ? "Identified from the photos."
+      : item.level_by === "discogs"
+        ? "From your Discogs collection."
+        : item.level === "pressing"
+          ? "You chose this release."
+          : null; // kept by you: the note says so
+  const kept = item.level_by === "you" && item.level !== "pressing";
+  return (
+    <section className="panel level-panel">
+      <div className="row" style={{ alignItems: "center", gap: 8 }}>
+        <span className={`level-badge ${item.level}`}>{LEVEL_NAMES[item.level]}</span>
+        {facts.length > 0 && <span className="small">{facts.join(" · ")}</span>}
+      </div>
+      {item.level_note && (
+        <p className="small" style={{ marginBottom: 0 }}>
+          {item.level_note}
+        </p>
+      )}
+      {who && (
+        <p className="muted small" style={{ marginBottom: 0 }}>
+          {who}
+        </p>
+      )}
+      {(onRefine || onKeep) && (
+        <div className="row" style={{ marginTop: 10 }}>
+          {onRefine && !kept && (
+            <button className={refining ? "btn" : "btn primary"} onClick={onRefine}>
+              {refining ? "Hide refining" : "Refine to the pressing"}
+            </button>
+          )}
+          {onKeep &&
+            (kept ? (
+              <button className="btn ghost" onClick={() => onKeep(false)}>
+                Let identification decide again
+              </button>
+            ) : (
+              <button className="btn ghost" onClick={() => onKeep(true)}>
+                Not in Discogs: keep it as this {item.level}
+              </button>
+            ))}
+        </div>
+      )}
     </section>
   );
 }
@@ -443,7 +551,9 @@ function MoneyField({
 
 /** A Discogs release link or number: "https://www.discogs.com/release/1234-Title", "r1234", "1234". */
 function releaseIdFrom(text: string): number | null {
-  const m = text.match(/discogs\.com\/(?:[a-z]{2}\/)?(?:[^/]+\/)?release\/(\d+)/i) ?? text.match(/^\s*\[?r?(\d{1,9})\]?\s*$/i);
+  const m =
+    text.match(/discogs\.com\/(?:[a-z]{2}\/)?(?:[^/]+\/)?release\/(\d+)/i) ??
+    text.match(/^\s*\[?r?(\d{1,9})\]?\s*$/i);
   return m ? Number(m[1]) : null;
 }
 
@@ -575,7 +685,18 @@ function Identify({
   );
 }
 
-function ReleaseDetails({ releaseId, onChange }: { releaseId: number; onChange: () => void }) {
+/** A Discogs release's details. `standIn`: the record is known only as an album or
+ * edition, and this release stands in for it — show what all its pressings share (title,
+ * tracks, genre), not the pressing-specific parts (country, format, identifiers). */
+function ReleaseDetails({
+  releaseId,
+  onChange,
+  standIn,
+}: {
+  releaseId: number;
+  onChange?: () => void;
+  standIn?: "album" | "edition" | "pressing";
+}) {
   const [rel, setRel] = useState<Release | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -594,8 +715,49 @@ function ReleaseDetails({ releaseId, onChange }: { releaseId: number; onChange: 
     );
   if (!rel) return <div className="spinner" />;
 
-  const runouts = rel.identifiers.filter((i) => i.type === "Matrix / Runout");
-  const barcodes = rel.identifiers.filter((i) => i.type === "Barcode");
+  const runouts = standIn ? [] : rel.identifiers.filter((i) => i.type === "Matrix / Runout");
+  const barcodes = standIn ? [] : rel.identifiers.filter((i) => i.type === "Barcode");
+
+  if (standIn)
+    return (
+      <>
+        <section className="panel">
+          <h3>
+            {rel.artists_display} — {rel.title}
+          </h3>
+          {rel.genres.length > 0 && (
+            <dl className="kv">
+              <dt>Genre</dt>
+              <dd>{[...rel.genres, ...rel.styles].join(", ")}</dd>
+            </dl>
+          )}
+          <p className="muted small" style={{ marginBottom: 0 }}>
+            Tracks and genre from{" "}
+            <a href={`https://www.discogs.com/release/${rel.id}`} target="_blank" rel="noreferrer">
+              {standIn === "edition"
+                ? "one of this edition's pressings"
+                : "the album's main release"}{" "}
+              ↗
+            </a>
+            ; your exact pressing isn't pinned down.
+          </p>
+        </section>
+        {rel.tracks.length > 0 && (
+          <section className="panel">
+            <h3>Tracklist</h3>
+            <ul className="tracks">
+              {rel.tracks.map((t, i) => (
+                <li key={i} className={t.parent_idx !== null ? "sub" : ""}>
+                  <span className="pos">{t.position}</span>
+                  <span>{t.title}</span>
+                  <span className="dur">{t.duration}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+      </>
+    );
 
   return (
     <>
@@ -628,9 +790,11 @@ function ReleaseDetails({ releaseId, onChange }: { releaseId: number; onChange: 
           >
             View on Discogs ↗
           </a>
-          <button className="btn ghost" onClick={onChange}>
-            Change match
-          </button>
+          {onChange && (
+            <button className="btn ghost" onClick={onChange}>
+              Change match
+            </button>
+          )}
         </div>
       </section>
 
