@@ -157,6 +157,7 @@ def assess(
         country       {printed, applied}: the printed country and whether it filtered
         note          plain words: what's left and what tells it apart (None at pressing
                       level from a single entry)
+        runouts_checked  a runout (read or typed) was part of the evidence
     """
     out: dict = {
         "level": None,
@@ -166,6 +167,7 @@ def assess(
         "release_ids": [],
         "country": None,
         "note": None,
+        "runouts_checked": any(text for _, text in readings or []),
     }
     close = contenders(cands)
     if not close:
@@ -226,7 +228,7 @@ def assess(
         "country": top.get("country"),
         "release_ids": [c["id"] for c in close],
     }
-    covers_only = not any(text for _, text in readings or [])
+    covers_only = not out["runouts_checked"]
     if _one_pressing(close):
         out["level"] = PRESSING
         out["release_id"] = top["id"]

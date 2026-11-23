@@ -13,10 +13,12 @@ copy deployed with it keeps:
   say who cut a pressing, which runout signatures identify (signatures.py);
 - the runout signature tables (copied when the source has them, else learned here);
 - release_artists and the artist sort names (`artist_sort`, musicbrainz.py) of those
-  artists, for sorting the collection by artist.
+  artists, for sorting the collection by artist;
+- the masters those releases belong to (original year, main release), for records
+  known as an album or edition (api/record_level.py).
 
 Left out: other credits, release_track_artists, series, videos, mb_artists, and the
-artist / label / master tables. When a feature needs one of them, add it to KEEP
+artist / label tables and master child tables. When a feature needs one of them, add it to KEEP
 (and its indexes come along) — the full DB still has it.
 
     vinyl-data thin                     # current.sqlite -> serving_YYYYMMDD.sqlite
@@ -90,6 +92,14 @@ def thin(src: Path, out: Path, log=print) -> dict[str, int]:
         con.commit()
         log(f"  {table:<17} {counts[table]:>12,}  ({time.time() - t:.0f}s)")
     t = time.time()
+    con.execute(ddl["masters"])
+    counts["masters"] = con.execute(
+        "INSERT INTO masters SELECT m.* FROM src.masters m "
+        "WHERE m.id IN (SELECT master_id FROM releases WHERE master_id > 0)"
+    ).rowcount
+    con.commit()
+    log(f"  masters           {counts['masters']:>12,}  ({time.time() - t:.0f}s)")
+    t = time.time()
     con.execute(ddl["release_extraartists"])
     counts["release_extraartists"] = con.execute(
         "INSERT INTO release_extraartists SELECT c.* FROM src.release_extraartists c "
@@ -135,7 +145,9 @@ def thin(src: Path, out: Path, log=print) -> dict[str, int]:
         "('serving_tables', ?)",
         (
             src.resolve().name,
-            ",".join(("releases", "release_extraartists", *KEEP, *signatures.TABLES, *sorts)),
+            ",".join(
+                ("releases", "masters", "release_extraartists", *KEEP, *signatures.TABLES, *sorts)
+            ),
         ),
     )
     con.commit()

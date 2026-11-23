@@ -11,7 +11,7 @@ def test_counts_and_meta(db):
     assert meta["count_labels"] == "300"
     assert meta["count_artists"] == "300"
     assert meta["count_releases"] == "8"
-    assert meta["count_masters"] == "2"
+    assert meta["count_masters"] == "3"
 
 
 def test_release_core_fields(db):
@@ -157,7 +157,11 @@ def test_thin_serving_copy(db, tmp_path):
     con = sqlite3.connect(out)
     tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     assert {"releases", *KEEP} <= tables
-    assert not {"artists", "labels", "masters", "videos"} & tables
+    assert not {"artists", "labels", "master_artists", "videos"} & tables
+    # the masters of vinyl releases (original year, main release) for album-level records
+    masters = {r[0] for r in con.execute("SELECT id FROM masters")}
+    used = {r[0] for r in con.execute("SELECT master_id FROM releases WHERE master_id > 0")}
+    assert masters == {5000} and masters <= used  # 113 and 114 have no vinyl releases
     # of the credits, only who cut / mastered it (runout signatures need them)
     assert {"runout_marks", "runout_mark_tokens"} <= tables
     roles = {r[0] for r in con.execute("SELECT role FROM release_extraartists")}

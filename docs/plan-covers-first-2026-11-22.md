@@ -1,6 +1,6 @@
 # Plan: photos in, album out — identify in three levels (2026-11-22)
 
-Status: steps 0 (measure) and 1 (levels, `identify/levels.py`) done 2026-11-22; step 2 is next. Owner's decisions: see the end.
+Status: steps 0–2 done 2026-11-22 (measure; `identify/levels.py`; record fields, `api/record_level.py`); step 3 (add flow) is next. Owner's decisions: see the end.
 
 ## Why
 

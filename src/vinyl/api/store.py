@@ -57,6 +57,11 @@ CREATE TABLE IF NOT EXISTS items (
     verified_at {FLOAT},                         -- imported: when photos confirmed/corrected it
     audit_result TEXT,                           -- confirmed | corrected
     runouts_json TEXT,                           -- typed by you: [{side: "A", text: "YEX 749-1 △"}]
+    level       TEXT,                            -- album | edition | pressing (identify/levels.py)
+    level_by    TEXT,                            -- photos (identification) | you | discogs (imported)
+    level_note  TEXT,                            -- what's unresolved, in plain words ('' = nothing)
+    edition_json TEXT,                           -- {label, catno, country, release_ids}
+    album_release_id INTEGER,                    -- album/edition records: the release shown for them
     user_id     TEXT,                            -- owner (accounts.py)
     created_at  {FLOAT} NOT NULL,
     updated_at  {FLOAT} NOT NULL,
@@ -130,6 +135,11 @@ LATER_COLUMNS = {
         "verified_at": "FLOAT",
         "audit_result": "TEXT",
         "runouts_json": "TEXT",
+        "level": "TEXT",
+        "level_by": "TEXT",
+        "level_note": "TEXT",
+        "edition_json": "TEXT",
+        "album_release_id": "INTEGER",
     },
     "api_calls": {"user_id": "TEXT"},
     "photos": {"deleted_at": "FLOAT", "crop_json": "TEXT"},
@@ -165,6 +175,11 @@ ITEM_FIELDS = (
     "verified_at",
     "audit_result",
     "runouts_json",
+    "level",
+    "level_by",
+    "level_note",
+    "edition_json",
+    "album_release_id",
 )
 # Cleared when a record is deleted (everything but id, status, owner and timestamps).
 TOMBSTONE_CLEARS = (
@@ -177,7 +192,7 @@ CAPTURE_MODES = ("quick", "full")
 GRADES = ("M", "NM", "VG+", "VG", "G+", "G", "F", "P")  # Goldmine, best first
 DEFAULT_SETTINGS = {"currency": "USD"}
 # Internal columns the API never returns.
-_PRIVATE = ("identify_json", "tracks", "deleted_at", "runouts_json")
+_PRIVATE = ("identify_json", "tracks", "deleted_at", "runouts_json", "edition_json")
 ROLES = (
     "front",
     "back",
@@ -311,6 +326,7 @@ class Store:
         d.pop("deleted_at")
         d["identify"] = json.loads(d.pop("identify_json") or "null")
         d["runouts"] = json.loads(d.pop("runouts_json") or "[]")
+        d["edition"] = json.loads(d.pop("edition_json") or "null")
         d.pop("tracks")
         return {**d, "photos": [self._photo(p) for p in photos]}
 
@@ -344,6 +360,7 @@ class Store:
         for r in rows:
             d = {k: v for k, v in dict(r).items() if k not in _PRIVATE}
             d["identify_summary"] = _identify_summary(r["identify_json"])
+            d["edition"] = json.loads(r["edition_json"] or "null")
             cover, crop = d.pop("cover_id"), d.pop("cover_crop")
             v = f"?v={zlib.crc32(crop.encode()):08x}" if crop and '"x0"' in crop else ""
             d["cover_thumb"] = f"/photos/{d['id']}/{cover}_thumb.jpg{v}" if cover else None
@@ -421,6 +438,19 @@ class Store:
                 for r in con.execute(
                     "SELECT id FROM items "
                     "WHERE release_id IS NOT NULL AND match_basis IS NULL AND deleted_at IS NULL"
+                )
+            ]
+
+    def missing_levels(self) -> list[str]:
+        """Records saved before levels existed: a chosen release, or an identification
+        result, and no level yet (level_note is '' once looked at, so each is done once)."""
+        with self.db.connect() as con:
+            return [
+                r[0]
+                for r in con.execute(
+                    "SELECT id FROM items WHERE level IS NULL AND level_note IS NULL "
+                    "AND (release_id IS NOT NULL OR identify_json IS NOT NULL) "
+                    "AND deleted_at IS NULL"
                 )
             ]
 

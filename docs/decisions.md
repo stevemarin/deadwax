@@ -63,6 +63,16 @@ reasons. When a decision changes, add a dated entry here rather than rewriting t
   differ by country (India, Korea, Israel, Peru…). They're entries without the lacquer
   suffix, not duplicates, so they're folded into groups and never deleted.
 
+- **Records land at the level their photos support** (2026-11-22). Runouts were the
+  hardest part of adding records (unreadable, unclear which differences matter, often no
+  exact Discogs entry), so identification now keeps a record as album, edition or
+  pressing without anyone picking a release (plan: docs/plan-covers-first-2026-11-22.md;
+  simulated perfect cover readings reach album 97%, edition 80%, pressing 61%). Owner's
+  decisions: `release_id` keeps meaning "this exact pressing" (album/edition records show
+  the master's main release, so `masters` joined the serving copy); an edition with one
+  release left counts as the pressing; labels stay offered in the add flow. A release
+  you pick, or one imported from Discogs, is never overridden by identification.
+
 ## Claude
 
 - **Questions from the data, not the model** (2026-11-20). There used to be a Claude

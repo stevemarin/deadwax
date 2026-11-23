@@ -122,6 +122,19 @@ class DiscogsDB:
                     out[rid] = sort
         return out
 
+    def master(self, master_id: int) -> dict | None:
+        """{id, title, year, main_release_id}: the album's original year and its main
+        release. None when unknown, or the DB predates masters in the serving copy."""
+        with self.connect() as con:
+            try:
+                r = con.execute(
+                    "SELECT id, title, year, main_release_id FROM masters WHERE id=?",
+                    (master_id,),
+                ).fetchone()
+            except sqlite3.OperationalError:  # no such table
+                return None
+        return dict(r) if r else None
+
     def album_runouts(
         self, master_id: int | None, catno_keys: list[str], release_ids: list[int]
     ) -> list[tuple[int, str | None, str]]:

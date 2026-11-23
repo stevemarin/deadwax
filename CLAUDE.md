@@ -47,7 +47,7 @@ Use the Makefile (`make help` lists everything):
   it with `VINYL_DISCOGS`. The full DB stays the source of truth; a feature that needs a
   dropped table adds it to `thin.KEEP`. Of the credits it keeps only cutting/mastering
   ones (`release_extraartists`), for runout signatures; it keeps `release_artists` and
-  their `artist_sort`.
+  their `artist_sort`, and the `masters` of vinyl releases (album-level records).
 - `make musicbrainz` — artist sort names into `current.sqlite` (`discogs/musicbrainz.py`):
   downloads the latest MusicBrainz artist dump to `data/musicbrainz/` (~1.7 GB) unless
   it's there, writes `mb_artists` and `artist_sort`. `build` does it too from a dump
@@ -130,7 +130,13 @@ Use the Makefile (`make help` lists everything):
   with the same catno and the same recorded runouts). A printed country filters the
   contenders when any match (the matcher's 3 points never split editions). Short of a
   pressing, a plain-words `note` says what's left and what differs
-  (`pressings.differences`). Stored as `identify.level`; not yet applied to items.
+  (`pressings.differences`). Stored as `identify.level` and **applied to the record after
+  every identification** (`api/record_level.py`): `items.level`, `level_note`,
+  `edition_json`; `level_by` is `photos` (recomputed each run), `you` (picked a release)
+  or `discogs` (imported), and only `photos` levels change. `release_id` is set **only
+  for a pressing**; an album/edition record shows `album_release_id` (the master's main
+  release if vinyl, else the best contender) with the master's original year, and an
+  album has no label/catno. Unmatched records are left alone.
 
 ### Claude
 

@@ -47,18 +47,19 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from vinyl.discogs import normalize as N
-from vinyl.identify import costs, detect, extract, pressings
+from vinyl.identify import costs, detect, extract, levels, pressings
 from vinyl.identify import runouts as runout_match
 from vinyl.identify.certainty import match_certainty
 from vinyl.identify.match import Evidence
 from vinyl.identify.service import identify, read_items, readings_of
 
 from . import discogs_account as dga
-from . import export, mail, report
+from . import export, mail, record_level, report
 from .accounts import SESSION_TTL, Accounts, TooManyRequests, normalize_email
 from .db import Database
 from .discogs_db import DiscogsDB, NotBuilt
 from .images import BadImage, clear_crop, cut_out, normalize_box, save_crop, save_upload
+from .record_level import release_details
 from .store import CROP_KINDS, MULTI_ROLES, ROLES, SEARCH_FIELDS, Store
 
 MAX_UPLOAD = 40 * 1024 * 1024
@@ -181,22 +182,6 @@ class SettingsPatch(BaseModel):
     currency: str | None = Field(None, pattern=r"^[A-Z]{3}$")  # ISO 4217
 
 
-def release_details(rel: dict) -> dict:
-    """Fields copied from a Discogs release onto an item, so the collection lists,
-    sorts and searches without the Discogs DB."""
-    first_label = rel["labels"][0] if rel["labels"] else {}
-    return dict(
-        master_id=rel["master_id"],
-        artist=rel["artists_display"],
-        title=rel["title"],
-        year=rel["year"],
-        released=N.release_date(rel["released"], rel["year"]),
-        label=first_label.get("name"),
-        catno=first_label.get("catno"),
-        tracks="\n".join(t["title"] for t in rel["tracks"] if t["title"]),
-    )
-
-
 def create_app(
     data_dir: Path | None = None,
     discogs_path: Path | None = None,
@@ -225,6 +210,7 @@ def create_app(
     app = FastAPI(title="vinyl")
     _fill_release_details(store, discogs)
     _fill_match_certainty(store)
+    _fill_levels(store, discogs)
 
     # Accounts. The owner's account holds everything from before accounts existed;
     # with auth off, every request acts as the owner (the app works as it always did).
@@ -294,8 +280,22 @@ def create_app(
         if warning:
             result["warnings"].append(warning)
         store.save_identify(item["id"], result)
+        apply_level(item["id"], result)
         if reading is not None:
             apply_suggested_crops(item, reading)
+
+    def apply_level(item_id: str, result: dict) -> None:
+        """The record takes the level its identification supports (album, edition or
+        pressing; record_level.py), unless you picked its release, it was imported, or
+        you marked it unmatched."""
+        current = store.get_item(item_id)
+        if current is None or not record_level.recomputable(current):
+            return
+        try:
+            fields = record_level.from_identification(result.get("level"), discogs)
+        except (NotBuilt, sqlite3.Error):
+            return  # DB missing or mid-rebuild: the backfill tries again on start
+        store.update_item(item_id, touch=False, **fields)
 
     def run_identify(item: dict, read: bool = False) -> None:
         """Match the record; with read=True, read its photos with Claude first."""
@@ -502,7 +502,9 @@ def create_app(
             rel = discogs.release(release_id)
         except (NotBuilt, sqlite3.Error):
             return None
-        return release_details(rel) if rel else None
+        if rel is None:
+            return None
+        return {**release_details(rel), **record_level.chosen(rel, record_level.DISCOGS)}
 
     def import_entry(user_id: str, entry: dict) -> None:
         s = dga.summary(entry)
@@ -514,6 +516,9 @@ def create_app(
             "year": s.year,
             "label": s.label,
             "catno": s.catno,
+            "level": "pressing",
+            "level_by": record_level.DISCOGS,
+            "level_note": "",
         }
         rating = entry.get("rating") or None
         store.create_imported(
@@ -726,7 +731,7 @@ def create_app(
         falls back to the artist as written, minus a leading "The")."""
         rid: dict[str, int] = {}
         for i in items:
-            r = i.get("release_id") or i.get("discogs_release_id")
+            r = i.get("release_id") or i.get("album_release_id") or i.get("discogs_release_id")
             if r:
                 rid[i["id"]] = r
         sorts = discogs.artist_sorts(list(rid.values()))
@@ -781,6 +786,7 @@ def create_app(
             if rel is None:
                 raise HTTPException(404, "release not found")
             fields.update(release_details(rel))
+            fields.update(record_level.chosen(rel, record_level.YOU))
             fields.setdefault("status", "confirmed")
             level, basis = match_certainty(item.get("identify"), fields["release_id"])
             fields["match_basis"] = basis
@@ -1187,6 +1193,44 @@ def _fill_match_certainty(store: Store) -> None:
             continue
         level, basis = match_certainty(item["identify"], item["release_id"])
         store.update_item(item_id, touch=False, match_confidence=level, match_basis=basis)
+
+
+def _fill_levels(store: Store, discogs: DiscogsDB) -> None:
+    """Records saved before levels existed (docs/plan-covers-first, step 2): a chosen
+    release is a pressing (yours, or Discogs's when imported and unchecked); a draft with
+    an identification gets the level it supports, worked out locally from the stored
+    result (no Claude). Skipped while the Discogs DB isn't built."""
+    todo = store.missing_levels()
+    if not todo or not discogs.available():
+        return
+    for item_id in todo:
+        item = store.get_item(item_id)
+        if item is None:
+            continue
+        try:
+            if item["release_id"]:
+                rel = discogs.release(item["release_id"])
+                imported = item.get("source") == "discogs" and not item.get("verified_at")
+                by = record_level.DISCOGS if imported else record_level.YOU
+                fields = (
+                    record_level.chosen(rel, by)
+                    if rel
+                    else {"level": "pressing", "level_by": by, "level_note": ""}
+                )
+            elif item["status"] == "unmatched":
+                fields = {"level_note": ""}
+            else:
+                result = item["identify"] or {}
+                lvl = result.get("level") or levels.assess(
+                    result.get("candidates") or [],
+                    printed_country=(result.get("extraction") or {}).get("country"),
+                    readings=readings_of(item),
+                )
+                fields = record_level.from_identification(lvl, discogs)
+                fields.setdefault("level_note", "")
+        except (NotBuilt, sqlite3.Error):
+            return  # DB missing or mid-rebuild; try again next start
+        store.update_item(item_id, touch=False, **fields)
 
 
 app = create_app()

@@ -101,6 +101,15 @@ export interface Item {
   match_confidence: MatchConfidence | null;
   /** How the release was chosen, one sentence. */
   match_basis: string | null;
+  /** How far identification got (null: not yet). `release_id` is set only for a
+   * pressing; an album or edition shows `album_release_id`'s details. */
+  level: Level | null;
+  /** Who decided the level: identification ("photos"), you, or a Discogs import. */
+  level_by: "photos" | "you" | "discogs" | null;
+  /** What's unresolved, in plain words ("" when nothing). */
+  level_note: string | null;
+  edition: Edition | null;
+  album_release_id: number | null;
   capture_mode: CaptureMode | null;
   identify_state: IdentifyState | null;
   identify_error: string | null;
@@ -272,6 +281,17 @@ export interface DiscogsStatus {
     last_import_at: number | null;
   };
   wants: number;
+}
+
+/** Album (the master), edition (label + catalog number + country) or the exact pressing. */
+export type Level = "album" | "edition" | "pressing";
+
+export interface Edition {
+  label: string | null;
+  catno: string | null;
+  country: string | null;
+  /** Discogs releases that could be this record within the edition. */
+  release_ids: number[];
 }
 
 /** Imported from Discogs and not yet checked against photos. */
