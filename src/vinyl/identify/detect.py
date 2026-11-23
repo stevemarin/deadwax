@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .costs import usage_dict
-from .extract import DEFAULT_MODEL, MAX_SIDE, _encode, _image, available, fallback_params
+from .extract import DEFAULT_MODEL, MAX_SIDE, _encode, _image, ask, available, fallback_params
 
 DETECT_SCHEMA = {
     "type": "object",
@@ -101,7 +101,8 @@ def detect(path: Path, client=None) -> Detection:
     model = os.environ.get(
         "VINYL_DETECT_MODEL", os.environ.get("VINYL_EXTRACT_MODEL", DEFAULT_MODEL)
     )
-    response = client.beta.messages.create(
+    response = ask(
+        client,
         model=model,
         max_tokens=8000,
         system=SYSTEM,

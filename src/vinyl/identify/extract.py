@@ -254,10 +254,19 @@ def _client(client):
     return anthropic.Anthropic()
 
 
+def ask(client, **params):
+    """One request, streamed: the SDK refuses a non-streaming request whose max_tokens
+    could run past its 10-minute limit (a batch of 6 records with labels did), and
+    that failure happened before anything was sent. Returns the final message."""
+    with client.beta.messages.stream(**params) as stream:
+        return stream.get_final_message()
+
+
 def extract(photos: list[tuple[str, Path]], role_labels: dict[str, str], client=None) -> Extraction:
     client = _client(client)
     model = os.environ.get("VINYL_EXTRACT_MODEL", DEFAULT_MODEL)
-    response = client.beta.messages.create(
+    response = ask(
+            client,
         model=model,
         max_tokens=16000,
         system=SYSTEM,
@@ -326,7 +335,8 @@ def extract_many(
         content.append(
             {"type": "text", "text": f"Extract the identifying details of each of these {len(chunk)} records."}
         )
-        response = client.beta.messages.create(
+        response = ask(
+            client,
             model=model,
             max_tokens=min(64000, 4000 + 3000 * len(chunk)),
             system=SYSTEM + BATCH_NOTE,

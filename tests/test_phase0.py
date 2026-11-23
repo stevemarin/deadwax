@@ -84,6 +84,11 @@ def test_background_identify_failure_is_recorded(scripted):
     # extraction errors become warnings, so the run itself still completes
     assert item["identify_state"] == "done"
     assert any("reading the photos failed" in w for w in item["identify"]["warnings"])
+    # a later local match (the add flow's queue sends one) keeps the failure in view
+    client.post(f"/api/items/{item_id}/identify")
+    again = client.get(f"/api/items/{item_id}").json()["identify"]
+    assert any("reading the photos failed" in w for w in again["warnings"])
+    assert again["read_error"]
 
 
 def test_interrupted_background_runs_resume(tmp_path, db, collection_db):

@@ -7,12 +7,30 @@ from types import SimpleNamespace
 from PIL import Image
 
 
+class _Stream:
+    def __init__(self, final):
+        self.final = final
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def get_final_message(self):
+        return self.final
+
+
 class ScriptedClaude:
     """Returns queued JSON responses in order; records every request."""
 
     def __init__(self, *responses):
         self.responses, self.requests = list(responses), []
-        self.beta = SimpleNamespace(messages=SimpleNamespace(create=self._create))
+        self.beta = SimpleNamespace(messages=SimpleNamespace(stream=self._stream))
+
+    def _stream(self, **kw):
+        """Like client.beta.messages.stream(): a context manager with get_final_message()."""
+        return _Stream(self._create(**kw))
 
     def _create(self, **kw):
         self.requests.append(kw)

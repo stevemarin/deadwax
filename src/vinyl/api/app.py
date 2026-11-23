@@ -292,6 +292,14 @@ def create_app(
         )
         if warning:
             result["warnings"].append(warning)
+            result["read_error"] = warning
+        elif reading is None and not result.get("extraction"):
+            # A later local match (no reading) mustn't hide that reading failed: the
+            # failure stays on the record until a read succeeds.
+            prev = (item.get("identify") or {}).get("read_error")
+            if prev:
+                result["warnings"].append(prev)
+                result["read_error"] = prev
         store.save_identify(item["id"], result)
         apply_level(item["id"], result)
         if reading is not None:
