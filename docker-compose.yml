@@ -3,6 +3,7 @@
 services:
   postgres:
     image: postgres:17
+    restart: unless-stopped # back after Docker or the machine restarts
     environment:
       POSTGRES_USER: deadwax
       POSTGRES_PASSWORD: deadwax-dev-only

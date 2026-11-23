@@ -32,7 +32,7 @@ DATE_ARG    := $(if $(DATE),--date $(DATE))
 KINDS_ARG   := $(if $(KINDS),--kinds $(KINDS))
 WORKERS_ARG := $(if $(WORKERS),--workers $(WORKERS))
 
-.PHONY: help install web-install test test-pg test-fast fmt check list \
+.PHONY: help db-ready install web-install test test-pg test-fast fmt check list \
         download download-releases build build-no-fts sample update signatures musicbrainz thin stats \
         api web dev web-build serve \
         start stop stop-all status logs \
@@ -111,7 +111,18 @@ stats: ## Show counts for data/db/current.sqlite
 # Dev:  UI on http://localhost:5173 with hot reload, proxying /api to FastAPI on :PORT.
 # Prod: FastAPI serves the built UI itself on http://localhost:PORT.
 
-api: ## Run the API with auto-reload (dev)
+# The collection is in the dev Postgres when DEADWAX_DATABASE_URL points at it: start the
+# container (if Docker stopped it) and wait until it takes connections, instead of the
+# app timing out on its first query.
+db-ready:
+	@case "$$DEADWAX_DATABASE_URL" in *:55432/*) \
+	  docker compose up -d postgres >/dev/null 2>&1 || { echo "can't start Postgres: is Docker running?"; exit 1; }; \
+	  for i in $$(seq 1 30); do \
+	    docker compose exec -T postgres pg_isready -q -U deadwax -d deadwax && exit 0; sleep 1; done; \
+	  echo "Postgres didn't come up within 30 s (docker compose logs postgres)"; exit 1;; \
+	esac
+
+api: db-ready ## Run the API with auto-reload (dev)
 	$(UV) run uvicorn deadwax.api.app:app --reload --reload-dir src --host 0.0.0.0 --port $(PORT)
 
 web: ## Run the web UI dev server (dev; needs `make api`)
@@ -124,7 +135,7 @@ dev: ## Run API + web UI dev servers together; Ctrl-C stops both
 web-build: ## Build the web UI into web/dist
 	cd web && $(NPM) run build
 
-serve: web-build ## Production: build UI, serve UI + API on :PORT
+serve: db-ready web-build ## Production: build UI, serve UI + API on :PORT
 	$(UV) run uvicorn deadwax.api.app:app --host 0.0.0.0 --port $(PORT)
 
 # --- background jobs ---------------------------------------------------------
