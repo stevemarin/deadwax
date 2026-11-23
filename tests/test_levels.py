@@ -152,3 +152,27 @@ def test_greatest_hits_from_covers_is_an_edition(db):
     assert out["level"] == L.EDITION
     assert set(out["edition"]["release_ids"]) == {3, 5}
     assert "matrix" in out["note"]
+
+
+def test_edition_is_the_catalog_number_that_was_read():
+    """Warner writes the same number as '9 60457-1-E' and '60457-1-E' (a release can list
+    both): the edition is keyed on the one the reading matched, not on each release's
+    first catalog number."""
+    a = cand(1, catno="9 60457-1-E", edition_catno="60457-1-E", runouts=("ST-AS-860457-A",))
+    b = cand(2, catno="60457-1-E", edition_catno="60457-1-E", runouts=("ST-AS-860457-B",))
+    out = L.assess([a, b])
+    assert out["level"] == L.EDITION
+    assert out["edition"]["catno"] == "60457-1-E" and out["edition"]["release_ids"] == [1, 2]
+
+
+def test_a_secondary_catalog_number_doesnt_make_a_new_edition():
+    """The Dutch Late For The Sky lists AS 43 007 first and 7E-1017 too: read '7E-1017',
+    it differs from the US one by country only, and a printed country settles it."""
+    nl = cand(1, label="Asylum", catno="AS 43 007", edition_catno="7E-1017", country="Netherlands")
+    us = cand(2, label="Asylum", catno="7E-1017", edition_catno="7E-1017", country="US")
+    out = L.assess([nl, us])
+    assert out["level"] == L.ALBUM
+    assert "They differ by country." in out["note"]
+    assert "Asylum 7E-1017, Netherlands" in out["note"] and "AS 43 007" not in out["note"]
+    made = L.assess([nl, us], printed_country="Made in U.S.A.")
+    assert made["level"] == L.PRESSING and made["release_id"] == 2

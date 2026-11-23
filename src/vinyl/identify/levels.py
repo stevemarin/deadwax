@@ -100,11 +100,22 @@ def album_key(c: dict) -> int | tuple[str, int]:
     return c.get("master_id") or ("release", c["id"])
 
 
+def edition_label(c: dict) -> str | None:
+    """The label and catalog number that place a candidate in an edition: the ones the
+    reading matched (a release can list several), else its first (results stored before
+    the matcher recorded them)."""
+    return c.get("edition_label") or c.get("label")
+
+
+def edition_catno(c: dict) -> str | None:
+    return c.get("edition_catno") or c.get("catno")
+
+
 def edition_key(c: dict) -> tuple:
     return (
         album_key(c),
-        N.fold(c.get("label") or "").strip(),
-        N.catno_key(c.get("catno")),
+        N.fold(edition_label(c) or "").strip(),
+        N.catno_key(edition_catno(c)),
         c.get("country") or None,
     )
 
@@ -123,7 +134,7 @@ def _album_name(c: dict) -> str:
 
 
 def _edition_name(c: dict) -> str:
-    bits = [c.get("label"), c.get("catno")]
+    bits = [edition_label(c), edition_catno(c)]
     name = " ".join(b for b in bits if b) or "no label or catalog number"
     return f"{name}, {c['country']}" if c.get("country") else name
 
@@ -203,8 +214,8 @@ def assess(
         differ = [
             name
             for name, key in (
-                ("label", lambda c: N.fold(c.get("label") or "").strip()),
-                ("catalog number", lambda c: N.catno_key(c.get("catno"))),
+                ("label", lambda c: N.fold(edition_label(c) or "").strip()),
+                ("catalog number", lambda c: N.catno_key(edition_catno(c))),
                 ("country", lambda c: c.get("country")),
             )
             if len({key(c) for c in firsts}) > 1
@@ -223,8 +234,8 @@ def assess(
 
     out["level"] = EDITION
     out["edition"] = {
-        "label": top.get("label"),
-        "catno": top.get("catno"),
+        "label": edition_label(top),
+        "catno": edition_catno(top),
         "country": top.get("country"),
         "release_ids": [c["id"] for c in close],
     }

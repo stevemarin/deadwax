@@ -465,6 +465,11 @@ def match(
         rid = d["id"]
         s, why = _score(ev, d, common, common_details, typed_marks)
         first = d["labels"][0] if d["labels"] else (None, None, None)
+        # the catalog number the reading matched (a release can list several: the Dutch
+        # Late For The Sky lists AS 43 007 and 7E-1017; Warner writes '9 60457-1-E' and
+        # '60457-1-E'): editions are keyed on it (levels.edition_key)
+        read = {N.catno_key(c) for c in ev.catnos} - {None}
+        hit = next((lab for lab in d["labels"] if lab[2] and lab[2] in read), first)
         out.append(
             Candidate(
                 rid,
@@ -479,6 +484,8 @@ def match(
                     "format_summary": d["format_summary"],
                     "label": first[0],
                     "catno": first[1],
+                    "edition_label": hit[0],
+                    "edition_catno": hit[1],
                     "master_id": d["master_id"],
                     "label_colour": d["label_colour"],
                     "runouts": [{"side": desc, "value": v} for desc, v in d["runouts"]],
