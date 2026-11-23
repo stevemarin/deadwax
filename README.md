@@ -1,8 +1,8 @@
 # Deadwax
 
-![Deadwax collection view: album covers in a grid, each badged Album, Edition or Pressing, with filters by level and an Add records button](docs/images/screenshot.png)
-
 Photograph your records, match them against the Discogs data dump, build your collection.
+
+![Deadwax collection view: album covers in a grid, each badged Album, Edition or Pressing, with filters by level and an Add records button](docs/images/screenshot.png)
 
 Planned pieces: **data ingest** (this part, done) → match API (FastAPI) → photo
 extraction (barcode decode + Claude vision) → mobile web app.
