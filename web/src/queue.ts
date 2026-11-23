@@ -24,6 +24,9 @@ export interface QueuedPhoto {
   /** Dropped once the record is sent. */
   blob?: Blob;
   uploaded: boolean;
+  /** Couldn't be sent: empty on the phone, or the server couldn't read it. Skipped so
+   * the rest of the record still goes through; retake it from the record page. */
+  lost?: boolean;
 }
 
 export interface QueuedRecord {
@@ -136,11 +139,21 @@ export async function enqueue(opts: {
   runouts?: Runout[];
   read?: boolean | "auto";
 }): Promise<string> {
+  // Copy the bytes now. A photo straight from the iOS camera can be a reference to a
+  // temporary file that iOS deletes when Safari is suspended (screen off, app switch):
+  // stored as-is, it came back empty and the server rejected it (422).
+  const photos = await Promise.all(
+    opts.photos.map(async (p) => ({
+      role: p.role,
+      blob: new Blob([await p.file.arrayBuffer()], { type: p.file.type || "image/jpeg" }),
+      uploaded: false,
+    })),
+  );
   const rec: QueuedRecord = {
     id: newId(),
     createdAt: Date.now(),
     mode: opts.mode,
-    photos: opts.photos.map((p) => ({ role: p.role, blob: p.file, uploaded: false })),
+    photos,
     itemId: opts.itemId ?? null,
     runouts: opts.runouts,
     read: opts.read ?? "auto",
@@ -192,12 +205,22 @@ async function processRecord(rec: QueuedRecord) {
   for (let i = 0; i < total; i++) {
     const p = rec.photos[i];
     emit({ progress: { id: rec.id, done: rec.photos.filter((x) => x.uploaded).length, total } });
-    if (p.uploaded || !p.blob) continue;
+    if (p.uploaded || p.lost || !p.blob) continue;
+    if (p.blob.size === 0) {
+      p.lost = true; // gone on the phone (see enqueue): skip it, send the rest
+      await put(rec);
+      continue;
+    }
     const file =
       p.blob instanceof File ? p.blob : new File([p.blob], `${p.role}.jpg`, { type: p.blob.type });
     try {
       await api.uploadPhoto(rec.itemId, p.role, file);
     } catch (e) {
+      if (e instanceof ApiError && e.status === 422) {
+        p.lost = true; // the server can't read it; retrying won't help
+        await put(rec);
+        continue;
+      }
       if (e instanceof ApiError && e.status === 404) {
         rec.itemId = null; // the draft was deleted meanwhile; start over
         rec.photos.forEach((x) => (x.uploaded = false));
@@ -222,7 +245,7 @@ async function processRecord(rec: QueuedRecord) {
   await put({
     ...rec,
     state: "sent",
-    photos: rec.photos.map((p) => ({ role: p.role, uploaded: true })),
+    photos: rec.photos.map((p) => ({ role: p.role, uploaded: !p.lost, lost: p.lost })),
   });
 }
 

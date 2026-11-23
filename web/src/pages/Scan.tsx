@@ -334,7 +334,12 @@ export default function Scan() {
   }, [recordIds, stage]);
 
   // -- 3. one record at a time ------------------------------------------------------
-  const add = (role: Role, file: File) => {
+  const add = async (role: Role, picked: File) => {
+    // keep the bytes, not iOS's temporary camera file: it can vanish if the phone sleeps
+    // before "Next record" (see queue.enqueue)
+    const file = new File([await picked.arrayBuffer()], picked.name || `${role}.jpg`, {
+      type: picked.type || "image/jpeg",
+    });
     const shot = { key: `${role}:${Date.now()}`, role, file, url: URL.createObjectURL(file) };
     setShots((cur) => {
       if (MULTI_ROLES.includes(role)) return [...cur, shot]; // these can hold several
@@ -1116,6 +1121,19 @@ function BatchRow({
         <span className="muted">Not found yet — open it to search Discogs</span>
       );
   }
+
+  const lost = rec.photos.filter((p) => p.lost).length;
+  if (lost)
+    status = (
+      <>
+        {status}
+        <br />
+        <span className="warn">
+          {lost === 1 ? "1 photo was" : `${lost} photos were`} lost on the phone (it went to sleep
+          before uploading) — open the record to retake{lost === 1 ? " it" : " them"}.
+        </span>
+      </>
+    );
 
   const best = item?.identify_summary?.best;
   const title = item?.title

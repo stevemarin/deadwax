@@ -25,6 +25,7 @@ import asyncio
 import datetime as dt
 import functools
 import json
+import logging
 import os
 import re
 import sqlite3
@@ -68,6 +69,7 @@ MAX_UPLOAD = 40 * 1024 * 1024
 IDENTIFY_WORKERS = 2
 # Roles that hold one photo: uploading again replaces it. Others accumulate.
 SINGLE_ROLES = {r for r in ROLES if r not in MULTI_ROLES}
+log = logging.getLogger("uvicorn.error")  # lands in the server log
 # A suggested crop covering nearly the whole photo isn't worth a crop file.
 MAX_AUTO_CROP_AREA = 0.9
 MAX_GROUP_RECORDS = 40
@@ -850,6 +852,8 @@ def create_app(
             # decoding/resizing a 48 MP photo takes a moment; keep the loop free
             w, h = await asyncio.to_thread(save_upload, data, full, thumb)
         except BadImage as e:
+            # say why in the log: an empty upload (a photo lost on the phone) vs a format
+            log.warning("photo upload rejected (%s, %d bytes): %s", role, len(data), e)
             raise HTTPException(422, str(e))
         if role in SINGLE_ROLES:
             for p in item["photos"]:
