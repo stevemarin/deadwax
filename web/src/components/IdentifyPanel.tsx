@@ -8,6 +8,7 @@ import {
   type IdentifyResult,
   type Item,
   type PressingGroup,
+  READ_ROLES,
 } from "../api";
 import AiConsent, { mustAskConsent, useMe } from "./AiConsent";
 
@@ -23,10 +24,11 @@ const POLL_MS = 3000;
 const SHOWN = 12;
 const RUNOUTS_SHOWN = 4;
 
-/** Photos the last reading didn't see (added since, or never read). */
+/** Photos the last reading didn't see (added since, or never read). Only covers and
+ * labels count: dead wax, inner sleeves and inserts are never read. */
 export function unreadPhotos(item: Item): number {
   const seen = new Set(item.identify?.extraction?._read?.photo_ids ?? []);
-  return item.photos.filter((p) => !seen.has(p.id)).length;
+  return item.photos.filter((p) => READ_ROLES.includes(p.role) && !seen.has(p.id)).length;
 }
 
 /**

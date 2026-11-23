@@ -217,3 +217,41 @@ def test_runout_question_first_saves_the_runout_and_can_be_undone(app_with):
     assert undone["runouts"] == []
     assert c.post(f"{url}/answer", json={"undo": True}).status_code == 409
     assert len(claude.requests) == 1  # all of it local
+
+
+def test_extras_are_kept_but_never_read(app_with):
+    """Dead wax (several per side), inner sleeves and inserts are stored with the record
+    for refining; reading again sends only the covers and labels, and a record with
+    nothing but extras isn't sent at all (docs/plan-covers-first-2026-11-22.md)."""
+    c, claude = app_with(
+        {"records": [{"record": 1, **EXTRACTION}, {"record": 2, **EMPTY}]}, EXTRACTION
+    )
+    first, _ = add_batch(c, claude)
+    url = f"/api/items/{first['id']}"
+    for role in ("runout_a", "runout_a", "inner", "insert"):
+        c.post(
+            f"{url}/photos", data={"role": role}, files={"file": ("x.jpg", jpeg(), "image/jpeg")}
+        )
+    roles = [p["role"] for p in c.get(url).json()["photos"]]
+    assert roles.count("runout_a") == 2  # several per side
+    assert {"front", "back", "inner", "insert"} <= set(roles)
+
+    c.post(f"{url}/identify?read=true")
+    assert len(claude.requests) == 2
+    captions = [
+        b["text"]
+        for b in claude.requests[1]["messages"][0]["content"]
+        if b["type"] == "text" and b["text"].startswith("Photo")
+    ]
+    assert captions == ["Photo 1: front cover", "Photo 2: back cover"]
+    read = c.get(url).json()["identify"]["extraction"]["_read"]["photo_ids"]
+    assert len(read) == 2  # the extras don't count as read
+
+    bare = c.post("/api/items").json()
+    c.post(
+        f"/api/items/{bare['id']}/photos",
+        data={"role": "runout_a"},
+        files={"file": ("r.jpg", jpeg(), "image/jpeg")},
+    )
+    c.post(f"/api/items/{bare['id']}/identify?read=true")
+    assert len(claude.requests) == 2  # nothing readable: no request

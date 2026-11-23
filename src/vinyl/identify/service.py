@@ -38,12 +38,22 @@ ROLE_LABELS = {
     **{f"runout_{s}": f"runout groove (dead wax), side {s.upper()}" for s in "abcdef"},
 }
 
+# What Claude reads: covers and labels. Dead wax, inner sleeves, inserts and posters are
+# kept for refining and never sent (docs/plan-covers-first-2026-11-22.md): dead wax rarely
+# reads well, and the rest doesn't say which album or pressing it is.
+READ_ROLES = frozenset({"front", "back", *(f"label_{s}" for s in "abcdef")})
+
 CANDIDATES = 150  # kept on the result: enough for the questions to narrow a big album
 FOUND_SCORE = 30  # e.g. artist + title, or the catalog number: the covers were enough
 
 
 def _photos(item: dict, photo_path) -> list[tuple[str, str, Path]]:
     return [(p["id"], p["role"], Path(photo_path(item["id"], p["id"]))) for p in item["photos"]]
+
+
+def readable(photos: list[dict]) -> list[dict]:
+    """The photos a reading sends, in order (extraction numbers them 1..n in this order)."""
+    return [p for p in photos if p["role"] in READ_ROLES]
 
 
 def read_items(
@@ -55,19 +65,31 @@ def read_items(
         return [], [], None
     if claude_client is None and not extract.available():
         return [None] * len(items), [], "photo reading is off (no ANTHROPIC_API_KEY)"
-    photos = [[(role, path) for _, role, path in _photos(it, photo_path)] for it in items]
+    photos = [
+        [(p["role"], Path(photo_path(it["id"], p["id"]))) for p in readable(it["photos"])]
+        for it in items
+    ]
+    # a record with nothing to read (only dead wax or inserts) isn't sent at all
+    sent = [i for i, ps in enumerate(photos) if ps]
+    datas: list[dict | None] = [None] * len(items)
+    if not sent:
+        return datas, [], None
     try:
-        if len(items) == 1:
-            ex = extract.extract(photos[0], ROLE_LABELS, client=claude_client)
-            datas: list[dict | None] = [ex.data]
+        if len(sent) == 1:
+            ex = extract.extract(photos[sent[0]], ROLE_LABELS, client=claude_client)
+            got: list[dict | None] = [ex.data]
             done = [ex]
         else:
-            datas, done = extract.extract_many(photos, ROLE_LABELS, client=claude_client)
+            got, done = extract.extract_many(
+                [photos[i] for i in sent], ROLE_LABELS, client=claude_client
+            )
     except Exception as e:  # network, refusal, schema: matching still works without it
         return [None] * len(items), [], f"reading the photos failed: {e}"
+    for i, d in zip(sent, got):
+        datas[i] = d
     calls = [{"stage": "extract", "model": x.model, "usage": x.usage} for x in done]
     stamped = [
-        {**d, "_read": {"at": time.time(), "photo_ids": [p["id"] for p in it["photos"]]}}
+        {**d, "_read": {"at": time.time(), "photo_ids": [p["id"] for p in readable(it["photos"])]}}
         if d is not None
         else None
         for d, it in zip(datas, items)

@@ -1,6 +1,14 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { api, ROLE_LABELS, type Item, type Photo, type Role } from "../api";
+import {
+  api,
+  EXTRA_ROLES,
+  MULTI_ROLES,
+  ROLE_LABELS,
+  type Item,
+  type Photo,
+  type Role,
+} from "../api";
 import { takePhoto } from "../capture";
 import PhotoSlot, { type SlotState } from "../components/PhotoSlot";
 
@@ -10,8 +18,6 @@ const EXTRA_SIDES: [Role, Role][] = [
   ["label_c", "label_d"],
   ["label_e", "label_f"],
 ];
-// Roles that can hold several photos.
-const MULTI_ROLES: Role[] = ["gatefold", "inner", "insert", "other"];
 
 /**
  * A record's photos: covers, labels, extras. (Adding records is pages/Scan.tsx;
@@ -135,7 +141,7 @@ export default function Capture() {
             ＋ Disc {discs + 1} labels
           </button>
         )}
-        {MULTI_ROLES.map((r) => (
+        {EXTRA_ROLES.map((r) => (
           <button key={r} className="chip" onClick={() => addMulti(r)}>
             ＋ {ROLE_LABELS[r]}
           </button>

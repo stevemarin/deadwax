@@ -62,14 +62,15 @@ export default function Privacy() {
 
       <h2>Reading your photos with AI</h2>
       <p>
-        Only if you agree. When you add records, the photos you take of them are sent to{" "}
+        Only if you agree. When you add records, the photos of their covers and labels are sent to{" "}
         <b>Anthropic</b>, whose AI model Claude reads the printed text — artist, title, labels,
         catalog numbers — once. A label photo is sent too if the covers didn't say which album it
-        is, or if you ask for a record's photos to be read again. Matching that text with release
-        data, the runouts you type and any questions about pressings all happen on our own server.
-        Anthropic processes the photos for us under its commercial terms and doesn't use them to
-        train its models. You can withdraw your agreement in Settings at any time; barcodes are then
-        read on our own server only.
+        is, or if you ask for a record's photos to be read again. Photos of the dead wax, inner
+        sleeves, inserts and posters stay with the record and are never sent. Matching that text
+        with release data, the runouts you type and any questions about pressings all happen on our
+        own server. Anthropic processes the photos for us under its commercial terms and doesn't use
+        them to train its models. You can withdraw your agreement in Settings at any time; barcodes
+        are then read on our own server only.
       </p>
 
       <h2>Your Discogs account</h2>

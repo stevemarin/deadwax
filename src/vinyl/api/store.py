@@ -214,7 +214,8 @@ ROLES = (
     "other",
 )
 # Photo roles that hold several photos; every other role holds one (a new upload replaces it).
-MULTI_ROLES = ("gatefold", "inner", "insert", "other")
+# Dead wax takes several (different light, each part of the band) per side.
+MULTI_ROLES = ("gatefold", "inner", "insert", "other", *(f"runout_{s}" for s in "abcdef"))
 # Crop kinds: what the crop frames. Labels are round (the UI may mask them).
 CROP_KINDS = ("cover", "label", "other")
 

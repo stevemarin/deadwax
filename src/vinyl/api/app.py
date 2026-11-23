@@ -51,7 +51,7 @@ from vinyl.identify import costs, detect, extract, levels, pressings
 from vinyl.identify import runouts as runout_match
 from vinyl.identify.certainty import match_certainty
 from vinyl.identify.match import Evidence
-from vinyl.identify.service import identify, read_items, readings_of
+from vinyl.identify.service import identify, read_items, readable, readings_of
 
 from . import discogs_account as dga
 from . import export, mail, record_level, report
@@ -321,9 +321,10 @@ def create_app(
         you made yourself; photos are numbered in the order extraction saw them."""
         for c in (extraction or {}).get("crops") or []:
             n = c.get("photo")
-            if not isinstance(n, int) or not 1 <= n <= len(item["photos"]):
+            seen = readable(item["photos"])  # numbered as the reading saw them
+            if not isinstance(n, int) or not 1 <= n <= len(seen):
                 continue
-            photo = item["photos"][n - 1]
+            photo = seen[n - 1]
             current = store.get_photo(photo["id"])
             if current is None or current["role"].startswith("runout"):
                 continue

@@ -2,20 +2,21 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   api,
+  EXTRA_ROLES,
+  MULTI_ROLES,
   ROLE_LABELS,
   type CropKind,
   type Group,
   type Item,
   type ItemSummary,
+  type Level,
   type Role,
-  type Runout,
 } from "../api";
 import { takePhoto } from "../capture";
 import { grow, labelSizeHint, nearestFree, pairByPosition, type Rect } from "../pairing";
 import AiConsent, { mustAskConsent, useMe } from "../components/AiConsent";
 import BoxEditor, { type EditBox } from "../components/BoxEditor";
 import PhotoSlot from "../components/PhotoSlot";
-import RunoutEntry from "../components/RunoutEntry";
 import {
   clearSent,
   enqueue,
@@ -63,8 +64,11 @@ const LAYOUTS: Record<number, [number, number]> = {
   4: [2, 2],
   6: [3, 2],
 };
-// Photos a record can have beyond its covers; the extra kinds can hold several.
-const EXTRA_ROLES: Role[] = ["inner", "gatefold", "insert", "other"];
+const LEVEL_NAMES: Record<Level, string> = {
+  album: "Album",
+  edition: "Edition",
+  pressing: "Pressing",
+};
 
 function grid(count: number): Found[] {
   const [cols, rows] = LAYOUTS[count];
@@ -86,17 +90,18 @@ function grid(count: number): Found[] {
 const plain = ({ x0, y0, x1, y1, kind }: Found) => ({ x0, y0, x1, y1, kind: kind as CropKind });
 
 /**
- * Add records — one or many, the same way:
+ * Add records — one or many, the same way (docs/plan-covers-first-2026-11-22.md):
  * 1. photograph the fronts (one cover, or several laid out): each one boxed is a record;
  * 2. flip each over where it lies and photograph the backs — the same boxes cut them out;
  * 3. optionally, the records out of their sleeves, laid out like the covers: a photo of
  *    the side A labels (paired with the records by position), then flip each disc and
- *    one of side B (the same boxes). Then every photo is read once (Claude, one request
- *    for the whole batch);
- * 4. per record, while that runs: other photos if you like, a closer label photo, and
- *    runouts typed in if you want — the record page asks about runouts anyway;
- * 5. uploads and matching run in the background; results appear below. Matching and
- *    any questions use the Discogs data, not AI.
+ *    one of side B (the same boxes). Covers and labels are read once (Claude, one
+ *    request for the whole batch);
+ * 4. per record, while that runs: extras if you like — dead wax, inner sleeves,
+ *    inserts, posters — kept with the record for refining later, never read;
+ * 5. uploads and matching run in the background, and each record lands in the
+ *    collection as the album, edition or pressing its photos support. No questions and
+ *    no picking here: refining (runouts) is on the record page, whenever you like.
  * Photos wait on the phone until they're uploaded, so a bad connection loses nothing.
  */
 export default function Scan() {
@@ -119,7 +124,6 @@ export default function Scan() {
   const [records, setRecords] = useState<Item[]>([]);
   const [index, setIndex] = useState(0);
   const [shots, setShots] = useState<Shot[]>([]);
-  const [runouts, setRunouts] = useState<Runout[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -306,7 +310,6 @@ export default function Scan() {
     setRecords(list);
     setIndex(0);
     setShots([]);
-    setRunouts([]);
     setStage("records");
   };
 
@@ -339,7 +342,7 @@ export default function Scan() {
   const add = (role: Role, file: File) => {
     const shot = { key: `${role}:${Date.now()}`, role, file, url: URL.createObjectURL(file) };
     setShots((cur) => {
-      if (EXTRA_ROLES.includes(role)) return [...cur, shot]; // these can hold several
+      if (MULTI_ROLES.includes(role)) return [...cur, shot]; // these can hold several
       cur.filter((s) => s.role === role).forEach((s) => URL.revokeObjectURL(s.url));
       return [...cur.filter((s) => s.role !== role), shot];
     });
@@ -357,13 +360,13 @@ export default function Scan() {
         mode: "quick",
         itemId: rec.id,
         photos: shots.map((s) => ({ role: s.role, file: s.file })),
-        runouts: runouts.filter((r) => r.text.trim()),
-        // a label photo is read only if the covers didn't say which album it is
+        runouts: [],
+        // a label photo is read only if the covers didn't say which album it is (extras
+        // are never read)
         read: claude ? "auto" : false,
       });
       shots.forEach((s) => URL.revokeObjectURL(s.url));
       setShots([]);
-      setRunouts([]);
       if (index + 1 < records.length) setIndex(index + 1);
       else if (records.length === 1) navigateWhenSent.current = { qid, itemId: rec.id };
       else finish();
@@ -427,27 +430,6 @@ export default function Scan() {
     };
   }, [sentItemIds.join(",")]);
 
-  const confirmable = Object.values(items).filter(
-    (i) =>
-      i.status === "draft" &&
-      i.identify_state === "done" &&
-      i.identify_summary?.verdict === "confident" &&
-      i.identify_summary.best,
-  );
-  const confirmAll = async () => {
-    for (const i of confirmable) {
-      try {
-        const it = await api.updateItem(i.id, { release_id: i.identify_summary!.best!.id });
-        setItems((cur) => ({
-          ...cur,
-          [i.id]: { ...cur[i.id], status: it.status, title: it.title },
-        }));
-      } catch {
-        /* leave it for the record page */
-      }
-    }
-  };
-
   const queued = [...(queue?.records ?? [])].reverse(); // newest first
   const waiting = queued.filter((r) => r.state === "waiting" || r.state === "uploading").length;
   const rec = records[index];
@@ -455,8 +437,8 @@ export default function Scan() {
   const reading =
     !recStatus || recStatus.identify_state === "queued" || recStatus.identify_state === "running";
   const covers = recStatus?.identify_summary?.covers;
-  const best = recStatus?.identify_summary?.best;
-  const needsLabel = !reading && covers?.status !== "found";
+  const level = recStatus?.level ?? null;
+  const needsLabel = !reading && !level && covers?.status !== "found";
   const has = (role: Role) => Boolean(rec?.photos.some((p) => p.role === role));
   // photos the record doesn't have yet: a label close-up, or what the group photos skipped
   const missing = (["label_a", "label_b", "back"] as Role[]).filter((r) => !has(r));
@@ -467,6 +449,7 @@ export default function Scan() {
       label: `${i + 1}${b.name ? ` · ${b.name}` : ""}`,
     }));
   const extras = shots.filter((s) => EXTRA_ROLES.includes(s.role));
+  const extraCount = (r: Role) => shots.filter((s) => s.role === r).length;
 
   return (
     <div className="page">
@@ -801,22 +784,25 @@ export default function Scan() {
                 <span className="muted">
                   <span className="spinner inline" /> Reading the photos…
                 </span>
-              ) : covers?.status === "found" && best ? (
+              ) : level && recStatus ? (
                 <>
                   <b>
-                    {best.artist} — {best.title}
+                    {recStatus.artist} — {recStatus.title}
                   </b>
-                  <div className="muted">
-                    Found from the photos.{" "}
-                    {missing.includes("label_a")
-                      ? "Add the label if you can; runouts are optional."
-                      : "Anything else is optional."}
+                  <div>
+                    <span className={`level-badge ${level}`}>{LEVEL_NAMES[level]}</span>{" "}
+                    {[recStatus.label, recStatus.catno, recStatus.edition?.country]
+                      .filter(Boolean)
+                      .join(" · ")}
                   </div>
+                  {recStatus.level_note && <div className="muted">{recStatus.level_note}</div>}
                 </>
               ) : rec.photos.length === 0 ? (
                 "A record without its sleeve"
               ) : !claude ? (
-                <span className="muted">Photo reading is off — type the runouts below.</span>
+                <span className="muted">
+                  Photo reading is off: barcodes still work, and the record page can search Discogs.
+                </span>
               ) : (
                 <span className="warn">
                   The photos don't say which album this is
@@ -872,16 +858,20 @@ export default function Scan() {
               />
             ))}
           </div>
-          <div className="add-more">
-            {EXTRA_ROLES.map((r) => (
-              <button key={r} className="chip" onClick={() => takePhoto((f) => add(r, f))}>
-                ＋ {ROLE_LABELS[r]}
-              </button>
-            ))}
-          </div>
           <section className="panel">
-            <h3>Runouts (optional)</h3>
-            <RunoutEntry value={runouts} onChange={setRunouts} itemId={rec.id} />
+            <h3 style={{ marginTop: 0 }}>Extras (optional)</h3>
+            <p className="muted small" style={{ marginTop: 0 }}>
+              Dead wax, inner sleeves, inserts, posters: kept with the record for when you want to
+              pin down the exact pressing. They aren't read, so take as many as you like.
+            </p>
+            <div className="add-more">
+              {EXTRA_ROLES.map((r) => (
+                <button key={r} className="chip" onClick={() => takePhoto((f) => add(r, f))}>
+                  ＋ {ROLE_LABELS[r]}
+                  {extraCount(r) ? ` (${extraCount(r)})` : ""}
+                </button>
+              ))}
+            </div>
           </section>
           {error && <p className="err small">{error}</p>}
           <div className="bottom-bar">
@@ -890,13 +880,7 @@ export default function Scan() {
               disabled={busy || queue?.unavailable}
               onClick={next}
             >
-              {busy
-                ? "Saving…"
-                : index + 1 < records.length
-                  ? "Next record →"
-                  : records.length === 1
-                    ? "Identify"
-                    : "Done — identify all"}
+              {busy ? "Saving…" : index + 1 < records.length ? "Next record →" : "Done"}
             </button>
           </div>
         </>
@@ -922,11 +906,6 @@ export default function Scan() {
           )}
           {queue?.online && queue.paused && waiting > 0 && (
             <p className="notice small">Can't reach the server — retrying every 30 seconds.</p>
-          )}
-          {confirmable.length > 0 && (
-            <button className="btn" onClick={confirmAll} style={{ marginBottom: 8 }}>
-              Confirm {confirmable.length} strong match{confirmable.length === 1 ? "" : "es"}
-            </button>
           )}
           <ul className="batch-list">
             {queued.map((r) => (
@@ -1123,20 +1102,23 @@ function BatchRow({
     );
   else if (item.identify_state === "failed")
     status = <span className="err">Couldn't identify: {item.identify_error}</span>;
+  else if (item.level)
+    status = (
+      <>
+        <span className={`level-badge ${item.level}`}>{LEVEL_NAMES[item.level]}</span>{" "}
+        <span className="ok">✓ In your collection</span>
+      </>
+    );
   else if (item.status === "confirmed") status = <span className="ok">✓ In your collection</span>;
   else {
     const s = item.identify_summary;
     status =
-      s?.verdict === "confident" && s.best ? (
-        <span className="ok">Strong match</span>
-      ) : s?.question ? (
-        <span className="warn">One question for you</span>
-      ) : s?.covers?.status === "needs_label" && !s.best ? (
+      s?.covers?.status === "needs_label" && !s.best ? (
         <span className="warn">Needs its label — open it to add one</span>
-      ) : s?.best ? (
-        <span className="warn">Needs a look</span>
+      ) : item.level_note ? (
+        <span className="warn">{item.level_note}</span>
       ) : (
-        <span className="muted">No match yet — type its runouts, or search</span>
+        <span className="muted">Not found yet — open it to search Discogs</span>
       );
   }
 

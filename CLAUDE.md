@@ -114,7 +114,8 @@ Use the Makefile (`make help` lists everything):
   Only firm marks count against (unambiguous, ≥25% share, ≥200 releases, not a single
   letter); numbers and suffix-shaped codes are never marks. Questions can ask whose
   plant/studio/engineer mark is in the runout (`mark:<role>`, from decisive credits).
-- **Questions come from the Discogs data, never the model** (`pressings.py`). `groups`
+- **Questions come from the Discogs data, never the model** (`pressings.py`), and are
+  asked only when refining a record (the record page), never while adding. `groups`
   folds entries with the same catno + runouts and says what differs — they're incomplete
   entries, not duplicates: never delete them. `next_question` picks the visible attribute
   that best splits the contenders, **runout questions first** (`matrix:`, `mark:`,
@@ -165,8 +166,11 @@ Use the Makefile (`make help` lists everything):
 ### Photos and adding records
 
 - **Photos**: full-res + thumbnail, EXIF-rotated, re-encoded **without metadata** (no
-  GPS). One photo per role except `gatefold`/`inner`/`insert`/`other`; sides are
-  `label_a`..`label_f` (and legacy `runout_a`..`runout_f`).
+  GPS). One photo per role except `gatefold`/`inner`/`insert`/`other` and dead wax
+  `runout_a`..`runout_f` (several per side); labels are `label_a`..`label_f`.
+- **Only covers and labels are read** (`service.READ_ROLES`): dead wax, inner sleeves,
+  inserts and posters are stored for refining and never sent to Claude (the privacy page
+  says so). Crop suggestions are numbered over the read photos only (`readable`).
 - **Crops** sit next to the original (`<id>_crop.jpg`, thumbnail from the crop), never
   replace it; **Claude always reads originals**. Extraction suggests crops; a user crop
   (or "whole photo") is `crop_locked` and suggestions never touch it.
@@ -178,9 +182,11 @@ Use the Makefile (`make help` lists everything):
   fronts photo → boxes → backs photo → optionally the discs laid out where the covers
   were: side A labels photo (detected, paired with records by position, `pairing.ts`)
   and side B (flipped in place, same boxes) → records created with all cut-outs and read
-  in one background request → per record: anything missing, extras, optional typed
-  runouts → queue uploads → local identify. A hint from the measured label size says what
-  small labels lose; there's no maximum. `/items/:id/capture` only edits a record's
+  in one background request → per record: anything missing, and extras (dead wax,
+  inner sleeves, inserts, posters; stored, not read) → queue uploads → local identify →
+  each record lands at its level (album / edition / pressing). **No questions, typed
+  runouts or release picking in the add flow**: refining is on the record page. A hint
+  from the measured label size says what small labels lose; there's no maximum. `/items/:id/capture` only edits a record's
   photos. The record page's search takes a pasted Discogs release link too.
 - **Capture modes**: quick and full; batch scan is quick. Records queue in IndexedDB; the
   server identifies in the background (`?background=true`, thread pool, `identify_state`

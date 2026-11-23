@@ -1233,3 +1233,24 @@ input[type="file"] {
 .pair-crop.round {
   border-radius: 50%;
 }
+
+/* How far identification got: album, edition, pressing (identify/levels.py). Filled in
+   as it narrows: an album is an outline, a pressing is solid. */
+.level-badge {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--ok);
+  color: var(--ok);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+  vertical-align: 1px;
+}
+.level-badge.edition {
+  background: color-mix(in srgb, var(--ok) 15%, transparent);
+}
+.level-badge.pressing {
+  background: var(--ok);
+  color: var(--surface);
+}

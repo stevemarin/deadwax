@@ -231,13 +231,18 @@ def _upload(client, item_id, role, img=None):
     ).json()
 
 
-def test_runout_sides_are_single_photos(client):
+def test_runout_sides_hold_several_photos(client):
+    """Dead wax takes several shots per side (different light, each part of the band);
+    a label is one photo, a retake replaces it."""
     item = client.post("/api/items").json()
     a1 = _upload(client, item["id"], "runout_a")
-    a2 = _upload(client, item["id"], "runout_a")  # retake replaces
+    a2 = _upload(client, item["id"], "runout_a")
     b = _upload(client, item["id"], "runout_b")
+    l1 = _upload(client, item["id"], "label_a")
+    l2 = _upload(client, item["id"], "label_a")  # retake replaces
     photos = client.get(f"/api/items/{item['id']}").json()["photos"]
-    assert {p["id"] for p in photos} == {a2["id"], b["id"]} and a1["id"] != a2["id"]
+    assert {p["id"] for p in photos} == {a1["id"], a2["id"], b["id"], l2["id"]}
+    assert l1["id"] != l2["id"]
     # plain "runout" is gone
     bad = client.post(
         f"/api/items/{item['id']}/photos",
@@ -249,13 +254,13 @@ def test_runout_sides_are_single_photos(client):
 
 def test_retag_photo_moves_the_old_holder_to_other(client):
     item = client.post("/api/items").json()
-    a = _upload(client, item["id"], "runout_a")
-    b = _upload(client, item["id"], "runout_b")
-    assert client.patch(f"/api/photos/{b['id']}", json={"role": "runout_a"}).json()["role"] == (
-        "runout_a"
+    a = _upload(client, item["id"], "label_a")
+    b = _upload(client, item["id"], "label_b")
+    assert client.patch(f"/api/photos/{b['id']}", json={"role": "label_a"}).json()["role"] == (
+        "label_a"
     )
     roles = {p["id"]: p["role"] for p in client.get(f"/api/items/{item['id']}").json()["photos"]}
-    assert roles == {b["id"]: "runout_a", a["id"]: "other"}
+    assert roles == {b["id"]: "label_a", a["id"]: "other"}
     assert client.patch(f"/api/photos/{a['id']}", json={"role": "selfie"}).status_code == 422
     assert client.patch("/api/photos/nope", json={"role": "other"}).status_code == 404
 

@@ -660,15 +660,43 @@ export const ROLE_LABELS: Record<Role, string> = {
   runout_f: "Runout · side F",
   gatefold: "Gatefold / inside",
   inner: "Inner sleeve",
-  insert: "Fold-out / insert",
+  insert: "Insert / poster",
   other: "Other",
 };
+
+/** Photos the reading sends to Claude: covers and labels. Dead wax, inner sleeves,
+ * inserts and posters are kept with the record for refining, never read. */
+export const READ_ROLES: Role[] = [
+  "front",
+  "back",
+  "label_a",
+  "label_b",
+  "label_c",
+  "label_d",
+  "label_e",
+  "label_f",
+];
+/** Extras offered when adding or editing a record's photos: stored, not read. */
+export const EXTRA_ROLES: Role[] = ["runout_a", "runout_b", "inner", "gatefold", "insert", "other"];
+/** Roles that hold several photos (each new one is added, not swapped in). */
+export const MULTI_ROLES: Role[] = [
+  "gatefold",
+  "inner",
+  "insert",
+  "other",
+  "runout_a",
+  "runout_b",
+  "runout_c",
+  "runout_d",
+  "runout_e",
+  "runout_f",
+];
 
 export const ROLE_HINTS: Partial<Record<Role, string>> = {
   front: "Straight on, fill the frame",
   back: "Catalog number, addresses, small print",
   label_a: "Whole label, avoid glare — key for older pressings",
   label_b: "Whole label, avoid glare",
-  runout_a: "Light from the side, low (30–45°). Get close",
-  runout_b: "Light from the side, low (30–45°). Get close",
+  runout_a: "Low light from the side, close. Several are fine",
+  runout_b: "Low light from the side, close. Several are fine",
 };

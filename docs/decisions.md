@@ -163,6 +163,15 @@ reasons. When a decision changes, add a dated entry here rather than rewriting t
   a detail. Box editing is by hand on the phone; suggestions should be tuned on real
   photos.
 
+- **Extras are stored, not read; dead wax takes several photos** (2026-11-22). With the
+  add flow ending at the record's level (plan-covers-first, step 3), photos of the dead
+  wax, inner sleeves, inserts and posters are kept for refining and never sent to Claude:
+  dead wax rarely reads well, the rest doesn't say which pressing it is, and it cuts
+  what leaves the server (the privacy page says so). Until now every photo of a record
+  was sent on a re-read. Dead wax holds several photos per side (light from different
+  angles, each part of the band); typed runouts and questions left the add flow for the
+  record page.
+
 ## Accounts and privacy
 
 - **Link and code in one email** (Phase 1). An iPhone home-screen app has its own cookies,
