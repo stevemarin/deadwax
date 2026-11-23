@@ -7,7 +7,7 @@ import sqlite3
 
 import pytest
 
-from vinyl.discogs import schema, signatures
+from deadwax.discogs import schema, signatures
 
 
 def _db() -> sqlite3.Connection:

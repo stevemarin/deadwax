@@ -12,12 +12,12 @@ from test_accounts import _last_email, sign_in
 from test_api import jpeg
 from fakes import EXTRACTION, ScriptedClaude, _photo
 
-from vinyl.api.mail import MemoryMailer
+from deadwax.api.mail import MemoryMailer
 
 
 @pytest.fixture
 def make_app(tmp_path, db):
-    from vinyl.api.app import create_app
+    from deadwax.api.app import create_app
 
     path = type(tmp_path)(db.execute("PRAGMA database_list").fetchone()[2])
 
@@ -145,7 +145,7 @@ def test_delete_account(make_app, tmp_path):
     g = alice.post("/api/groups?find=false", files={"file": ("g.jpg", jpeg(), "image/jpeg")}).json()
     bobs = _record(bob)
     alice.patch("/api/settings", json={"currency": "SEK"})
-    from vinyl.api.store import Store
+    from deadwax.api.store import Store
 
     store = Store(app.state.accounts.db, tmp_path / "photos")
     store.log_call(item_id, "extract", "claude-haiku-5-5", {"input_tokens": 9}, 0.001)
@@ -183,7 +183,7 @@ def test_single_user_owner_cant_delete(make_app):
 
 
 def test_expired_sign_ins_and_sessions_are_forgotten(make_app, monkeypatch):
-    from vinyl.api import accounts as A
+    from deadwax.api import accounts as A
 
     app, _, mailer = make_app(auth=True)
     c = TestClient(app)

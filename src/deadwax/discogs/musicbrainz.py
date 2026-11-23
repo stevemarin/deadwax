@@ -22,7 +22,7 @@ Rules, in order:
     mb_artists   Discogs artist id -> MusicBrainz id, name, sort name, type (raw)
     artist_sort  every Discogs artist -> sort name, kind, source
 
-    vinyl-data musicbrainz [DB]      # download the latest artist dump if needed, build
+    deadwax-data musicbrainz [DB]      # download the latest artist dump if needed, build
     make musicbrainz
 """
 

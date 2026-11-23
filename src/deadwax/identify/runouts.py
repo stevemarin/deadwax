@@ -25,7 +25,7 @@ from collections.abc import Mapping, Sequence
 from difflib import SequenceMatcher
 from typing import TYPE_CHECKING
 
-from vinyl.discogs import normalize as N
+from deadwax.discogs import normalize as N
 
 if TYPE_CHECKING:
     from .marks import Mark

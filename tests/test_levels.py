@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from vinyl.identify import levels as L
-from vinyl.identify.match import Evidence, match
+from deadwax.identify import levels as L
+from deadwax.identify.match import Evidence, match
 
 
 def cand(

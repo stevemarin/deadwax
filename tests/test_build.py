@@ -147,9 +147,9 @@ def test_thin_serving_copy(db, tmp_path):
     matching, search and release pages work the same on it."""
     import sqlite3
 
-    from vinyl.api.discogs_db import DiscogsDB
-    from vinyl.discogs.thin import KEEP, thin
-    from vinyl.identify.match import Evidence, match
+    from deadwax.api.discogs_db import DiscogsDB
+    from deadwax.discogs.thin import KEEP, thin
+    from deadwax.identify.match import Evidence, match
 
     src = type(tmp_path)(db.execute("PRAGMA database_list").fetchone()[2])
     out = tmp_path / "serving.sqlite"

@@ -15,17 +15,17 @@ DATE = "20261101"
 APP_ENV = (
     "ANTHROPIC_API_KEY",
     "ANTHROPIC_AUTH_TOKEN",
-    "VINYL_AUTH",
-    "VINYL_OWNER_EMAIL",
-    "VINYL_DATABASE_URL",
-    "VINYL_PUBLIC_URL",
-    "VINYL_MAIL",
-    "VINYL_DATA",
-    "VINYL_DISCOGS",
-    "VINYL_WEB_DIST",
-    "VINYL_SECRET_KEY",
-    "VINYL_RUNOUT_MODEL",
-    "VINYL_RUNOUT_EFFORT",
+    "DEADWAX_AUTH",
+    "DEADWAX_OWNER_EMAIL",
+    "DEADWAX_DATABASE_URL",
+    "DEADWAX_PUBLIC_URL",
+    "DEADWAX_MAIL",
+    "DEADWAX_DATA",
+    "DEADWAX_DISCOGS",
+    "DEADWAX_WEB_DIST",
+    "DEADWAX_SECRET_KEY",
+    "DEADWAX_RUNOUT_MODEL",
+    "DEADWAX_RUNOUT_EFFORT",
     "DISCOGS_CONSUMER_KEY",
     "DISCOGS_CONSUMER_SECRET",
 )
@@ -40,15 +40,15 @@ def no_real_claude(monkeypatch):
 
 
 # `make test-pg`: the same suite on Postgres. Each test gets a fresh schema, and
-# every app the test creates uses it (via VINYL_DATABASE_URL).
-PG_URL = os.environ.get("VINYL_TEST_DATABASE_URL")
+# every app the test creates uses it (via DEADWAX_DATABASE_URL).
+PG_URL = os.environ.get("DEADWAX_TEST_DATABASE_URL")
 
 
 @pytest.fixture(autouse=True)
 def collection_db(tmp_path, monkeypatch, no_real_claude):
     """The test's collection database (what create_app will use), for tests that
     need to reach in directly."""
-    from vinyl.api.db import Database
+    from deadwax.api.db import Database
 
     if not PG_URL:
         yield Database.sqlite(tmp_path / "collection.sqlite")
@@ -60,7 +60,7 @@ def collection_db(tmp_path, monkeypatch, no_real_claude):
         con.execute(f"CREATE SCHEMA {schema}")
     sep = "&" if "?" in PG_URL else "?"
     url = f"{PG_URL}{sep}options=-csearch_path%3D{schema}"
-    monkeypatch.setenv("VINYL_DATABASE_URL", url)
+    monkeypatch.setenv("DEADWAX_DATABASE_URL", url)
     db = Database(url)
     try:
         yield db
@@ -90,7 +90,7 @@ def dump_dir(tmp_path_factory) -> Path:
 def db(dump_dir, tmp_path_factory):
     import sqlite3
 
-    from vinyl.discogs.build import build
+    from deadwax.discogs.build import build
 
     out = tmp_path_factory.mktemp("db") / "test.sqlite"
     build(dump_dir, DATE, out, workers=2)

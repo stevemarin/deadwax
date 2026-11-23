@@ -1,4 +1,4 @@
-# vinyl
+# Deadwax
 
 Photograph your records, match them against the Discogs data dump, build your collection.
 
@@ -14,7 +14,7 @@ make start            # background: build UI, serve UI + API on http://localhost
 make stop
 ```
 
-- Backend: FastAPI (`src/vinyl/api/`). Your collection lives in `data/collection.sqlite`
+- Backend: FastAPI (`src/deadwax/api/`). Your collection lives in `data/collection.sqlite`
   and `data/photos/` — separate from the Discogs DB, so monthly rebuilds never touch it.
   Uploaded photos are rotated per EXIF, re-encoded without metadata (no GPS), and
   kept at full resolution plus a thumbnail.
@@ -62,18 +62,18 @@ Notes:
   indexes + an FTS5 index at the end, and atomically renames into place, so the
   previous month's DB stays usable until the new one is finished.
 
-## Schema highlights (`src/vinyl/discogs/schema.py`)
+## Schema highlights (`src/deadwax/discogs/schema.py`)
 
 Everything in the dump is kept. Matching-relevant parts:
 
-| Table | Use |
-| --- | --- |
-| `releases` | title, country, year, master_id, `is_vinyl`, `vinyl_discs`, `format_summary` |
-| `release_labels.catno_key` | normalized catalog number (`SHVL-804` → `SHVL804`) |
-| `release_identifiers` | barcodes (`value_key` = digits, leading zeros dropped so UPC/EAN agree) and per-side `Matrix / Runout` strings with descriptions |
-| `release_companies` | Pressed By / Mastered At / Lacquer Cut At — useful for pressing disambiguation |
-| `release_tracks` | positions (A1…D4) map label photos to discs/sides |
-| `release_fts` | FTS5 over title, artists, labels, catnos, tracks (accent-insensitive) |
+| Table                      | Use                                                                                                                              |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `releases`                 | title, country, year, master_id, `is_vinyl`, `vinyl_discs`, `format_summary`                                                     |
+| `release_labels.catno_key` | normalized catalog number (`SHVL-804` → `SHVL804`)                                                                               |
+| `release_identifiers`      | barcodes (`value_key` = digits, leading zeros dropped so UPC/EAN agree) and per-side `Matrix / Runout` strings with descriptions |
+| `release_companies`        | Pressed By / Mastered At / Lacquer Cut At — useful for pressing disambiguation                                                   |
+| `release_tracks`           | positions (A1…D4) map label photos to discs/sides                                                                                |
+| `release_fts`              | FTS5 over title, artists, labels, catnos, tracks (accent-insensitive)                                                            |
 
 ## Tests
 

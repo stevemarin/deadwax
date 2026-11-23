@@ -1,22 +1,22 @@
 """HTTP API for the web app.
 
-    uvicorn vinyl.api.app:app --reload
+    uvicorn deadwax.api.app:app --reload
 
 Env:
-    VINYL_DATA      data directory (default ./data)
-    VINYL_DATABASE_URL  the collection database: postgresql://... (default: the SQLite
-                    file $VINYL_DATA/collection.sqlite, fine for one user on one machine)
-    VINYL_DISCOGS   Discogs DB path (default $VINYL_DATA/db/current.sqlite)
-    VINYL_WEB_DIST  built front-end to serve at / (default ./web/dist, if present)
-    VINYL_AUTH      off (default): single-user, no sign-in, everything is the owner's;
+    DEADWAX_DATA      data directory (default ./data)
+    DEADWAX_DATABASE_URL  the collection database: postgresql://... (default: the SQLite
+                    file $DEADWAX_DATA/collection.sqlite, fine for one user on one machine)
+    DEADWAX_DISCOGS   Discogs DB path (default $DEADWAX_DATA/db/current.sqlite)
+    DEADWAX_WEB_DIST  built front-end to serve at / (default ./web/dist, if present)
+    DEADWAX_AUTH      off (default): single-user, no sign-in, everything is the owner's;
                     on: email sign-in, each user sees only their own collection
-    VINYL_OWNER_EMAIL  the owner's account: records from before accounts belong to it,
-                    and in single-user mode every request acts as it (default owner@crate.invalid, a placeholder;
+    DEADWAX_OWNER_EMAIL  the owner's account: records from before accounts belong to it,
+                    and in single-user mode every request acts as it (default owner@deadwax.invalid, a placeholder;
                     its records move to the real owner once this is set)
-    VINYL_PUBLIC_URL   base URL for links in emails (default: the request's own)
-    VINYL_MAIL      how email is sent (see mail.py; default: written to the log)
+    DEADWAX_PUBLIC_URL   base URL for links in emails (default: the request's own)
+    DEADWAX_MAIL      how email is sent (see mail.py; default: written to the log)
     DISCOGS_CONSUMER_KEY / DISCOGS_CONSUMER_SECRET  the registered Discogs app (import)
-    VINYL_SECRET_KEY   encrypts stored Discogs tokens (default: data/secret.key, made once)
+    DEADWAX_SECRET_KEY   encrypts stored Discogs tokens (default: data/secret.key, made once)
 """
 
 from __future__ import annotations
@@ -49,12 +49,21 @@ from fastapi.responses import (
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from vinyl.discogs import normalize as N
-from vinyl.identify import costs, deadwax, detect, extract, levels, pressings, runout_check, segment
-from vinyl.identify import runouts as runout_match
-from vinyl.identify.certainty import match_certainty
-from vinyl.identify.match import Evidence
-from vinyl.identify.service import identify, read_items, readable, readings_of
+from deadwax.discogs import normalize as N
+from deadwax.identify import (
+    costs,
+    deadwax,
+    detect,
+    extract,
+    levels,
+    pressings,
+    runout_check,
+    segment,
+)
+from deadwax.identify import runouts as runout_match
+from deadwax.identify.certainty import match_certainty
+from deadwax.identify.match import Evidence
+from deadwax.identify.service import identify, read_items, readable, readings_of
 
 from . import discogs_account as dga
 from . import export, mail, record_level, report
@@ -77,10 +86,13 @@ log = logging.getLogger("uvicorn.error")  # lands in the server log
 # A suggested crop covering nearly the whole photo isn't worth a crop file.
 MAX_AUTO_CROP_AREA = 0.9
 MAX_GROUP_RECORDS = 40
-SESSION_COOKIE = "crate_session"
-# The owner account before VINYL_OWNER_EMAIL is set. ".invalid" can never receive mail,
+SESSION_COOKIE = "deadwax_session"
+# The cookie name from when the app was called Crate: still accepted, so a phone signed
+# in before the rename stays signed in until the session expires.
+OLD_SESSION_COOKIE = "crate_session"
+# The owner account before DEADWAX_OWNER_EMAIL is set. ".invalid" can never receive mail,
 # so nobody can sign in as it.
-PLACEHOLDER_OWNER = "owner@crate.invalid"
+PLACEHOLDER_OWNER = "owner@deadwax.invalid"
 PHOTO_NAME = re.compile(r"^[A-Za-z0-9]+(_thumb|_crop|_strip|_stripc)?\.jpg$")
 
 
@@ -185,7 +197,7 @@ def current_user(request: Request) -> dict:
     if not state.auth_required:
         # re-read: consent and other account fields change
         return state.accounts.user(state.owner["id"]) or state.owner
-    sid = request.cookies.get(SESSION_COOKIE)
+    sid = request.cookies.get(SESSION_COOKIE) or request.cookies.get(OLD_SESSION_COOKIE)
     user = state.accounts.session_user(sid) if sid else None
     if user is None:
         raise HTTPException(401, "sign in first")
@@ -213,20 +225,20 @@ def create_app(
     discogs_transport=None,
 ) -> FastAPI:
     """claude_client: inject a stand-in for anthropic.Anthropic() (tests).
-    auth / owner_email / mailer default to VINYL_AUTH / VINYL_OWNER_EMAIL / VINYL_MAIL."""
-    data_dir = data_dir or Path(os.environ.get("VINYL_DATA", "data"))
+    auth / owner_email / mailer default to DEADWAX_AUTH / DEADWAX_OWNER_EMAIL / DEADWAX_MAIL."""
+    data_dir = data_dir or Path(os.environ.get("DEADWAX_DATA", "data"))
     discogs_path = discogs_path or Path(
-        os.environ.get("VINYL_DISCOGS", data_dir / "db" / "current.sqlite")
+        os.environ.get("DEADWAX_DISCOGS", data_dir / "db" / "current.sqlite")
     )
-    web_dist = web_dist or Path(os.environ.get("VINYL_WEB_DIST", "web/dist"))
+    web_dist = web_dist or Path(os.environ.get("DEADWAX_WEB_DIST", "web/dist"))
 
-    database_url = database_url or os.environ.get("VINYL_DATABASE_URL")
+    database_url = database_url or os.environ.get("DEADWAX_DATABASE_URL")
     db = Database(database_url) if database_url else Database.sqlite(data_dir / "collection.sqlite")
     store = Store(db, data_dir / "photos")
     accounts = Accounts(db)
     links = dga.DiscogsLinks(db, dga.load_key(data_dir))
     discogs = DiscogsDB(discogs_path)
-    app = FastAPI(title="vinyl")
+    app = FastAPI(title="deadwax")
     app.state.store = store  # tests set up states the API only reaches by many steps
     _fill_release_details(store, discogs)
     _fill_match_certainty(store)
@@ -235,15 +247,15 @@ def create_app(
     # Accounts. The owner's account holds everything from before accounts existed;
     # with auth off, every request acts as the owner (the app works as it always did).
     if auth is None:
-        auth = os.environ.get("VINYL_AUTH", "off").lower() in ("on", "1", "true")
+        auth = os.environ.get("DEADWAX_AUTH", "off").lower() in ("on", "1", "true")
     owner_email = normalize_email(
-        owner_email or os.environ.get("VINYL_OWNER_EMAIL", PLACEHOLDER_OWNER)
+        owner_email or os.environ.get("DEADWAX_OWNER_EMAIL", PLACEHOLDER_OWNER)
     )
     if owner_email is None:
-        raise RuntimeError("VINYL_OWNER_EMAIL isn't an email address")
+        raise RuntimeError("DEADWAX_OWNER_EMAIL isn't an email address")
     owner = accounts.ensure_user(owner_email)
     store.adopt_orphans(owner["id"])
-    # Started once before VINYL_OWNER_EMAIL was set? Then the placeholder owner holds
+    # Started once before DEADWAX_OWNER_EMAIL was set? Then the placeholder owner holds
     # the collection. It can't sign in (.invalid gets no email): hand it over.
     placeholder = accounts.user_by_email(PLACEHOLDER_OWNER)
     if placeholder and placeholder["id"] != owner["id"]:
@@ -254,7 +266,7 @@ def create_app(
     app.state.owner = owner
     app.state.links = links
     app.state.mailer = mailer or mail.from_env()
-    public_url = os.environ.get("VINYL_PUBLIC_URL")
+    public_url = os.environ.get("DEADWAX_PUBLIC_URL")
 
     @app.middleware("http")
     async def same_origin_writes(request: Request, call_next):
@@ -495,7 +507,7 @@ def create_app(
     app.state.imports = {}  # user id -> Future (tests wait on these)
 
     def run_import(user_id: str) -> None:
-        """Read the user's Discogs collection and wantlist into Crate. Collection
+        """Read the user's Discogs collection and wantlist into Deadwax. Collection
         entries already imported (by instance id, deleted ones too) are skipped."""
         creds = links.credentials(user_id)
         if creds is None:
@@ -630,6 +642,7 @@ def create_app(
         links.delete_user(user["id"])
         accounts.delete_user(user["id"])
         response.delete_cookie(SESSION_COOKIE)
+        response.delete_cookie(OLD_SESSION_COOKIE)
 
     @app.get("/api/export.zip")
     def export_data(user: CurrentUser):
@@ -651,7 +664,7 @@ def create_app(
             finally:
                 out.close()  # deletes the temp file
 
-        name = f"crate-export-{dt.date.today().isoformat()}.zip"
+        name = f"deadwax-export-{dt.date.today().isoformat()}.zip"
         return StreamingResponse(
             chunks(),
             media_type="application/zip",
@@ -758,10 +771,11 @@ def create_app(
 
     @app.post("/api/auth/logout", status_code=204)
     def logout(request: Request, response: Response):
-        sid = request.cookies.get(SESSION_COOKIE)
+        sid = request.cookies.get(SESSION_COOKIE) or request.cookies.get(OLD_SESSION_COOKIE)
         if sid:
             accounts.end_session(sid)
         response.delete_cookie(SESSION_COOKIE)
+        response.delete_cookie(OLD_SESSION_COOKIE)
 
     # -- collection ---------------------------------------------------------
     def with_artist_sort(items: list[dict]) -> list[dict]:

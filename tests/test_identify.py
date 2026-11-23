@@ -4,9 +4,9 @@ from types import SimpleNamespace
 import zxingcpp
 from PIL import Image, ImageOps
 
-from vinyl.identify import barcodes
-from vinyl.identify.extract import EXTRACTION_SCHEMA, build_content, extract
-from vinyl.identify.match import Evidence, assess, match
+from deadwax.identify import barcodes
+from deadwax.identify.extract import EXTRACTION_SCHEMA, build_content, extract
+from deadwax.identify.match import Evidence, assess, match
 
 
 def barcode_photo(path, digits="07464313501"):
@@ -211,7 +211,7 @@ def test_evidence_collects_descriptors():
 
 def test_fallbacks_only_for_models_that_support_them(tmp_path, monkeypatch):
     Image.new("RGB", (100, 100)).save(tmp_path / "f.jpg")
-    monkeypatch.setenv("VINYL_EXTRACT_MODEL", "claude-opus-5-5")
+    monkeypatch.setenv("DEADWAX_EXTRACT_MODEL", "claude-opus-5-5")
     fake = FakeClaude({})
     extract([("front", tmp_path / "f.jpg")], {}, client=fake)
     assert fake.request["fallbacks"] == "default"
@@ -235,7 +235,7 @@ def test_detail_shared_by_all_contenders_scores_nothing(db):
 
 def test_typed_runout_alone_finds_the_pressing(db):
     """No photos, no catalog number: the runout you typed finds and decides it."""
-    from vinyl.identify.match import _runout_prefix, funnel
+    from deadwax.identify.match import _runout_prefix, funnel
 
     assert _runout_prefix("AL 31350-1A △ STERLING") == "AL31350"
     assert _runout_prefix("BRK-1-6982 LW3") == "BRK16982"  # short first parts keep going
@@ -249,7 +249,7 @@ def test_typed_runout_alone_finds_the_pressing(db):
 
 
 def test_funnel_counts_pressings(db):
-    from vinyl.identify.match import funnel
+    from deadwax.identify.match import funnel
 
     ev = Evidence(catnos=["JC 31350"], artist="Simon & Garfunkel", title="Greatest Hits")
     cands = match(db, ev)

@@ -19,7 +19,7 @@ export $(shell sed -nE 's/^([A-Za-z_][A-Za-z0-9_]*)=.*/\1/p' .env 2>/dev/null)
 
 UV      ?= uv
 NPM     ?= npm
-CLI     := $(UV) run vinyl-data
+CLI     := $(UV) run deadwax-data
 DATA    := data
 RUN     := $(DATA)/run
 JOB     ?= serve
@@ -55,9 +55,9 @@ test: ## Run Python tests + web typecheck
 	$(UV) run pytest -q
 	cd web && npx tsc -b
 
-PG_TEST_URL ?= postgresql://crate:crate-dev-only@127.0.0.1:55432/crate
+PG_TEST_URL ?= postgresql://deadwax:deadwax-dev-only@127.0.0.1:55432/deadwax
 test-pg: ## Run the Python tests on Postgres (make pg-up first)
-	VINYL_TEST_DATABASE_URL=$(PG_TEST_URL) $(UV) run pytest -q
+	DEADWAX_TEST_DATABASE_URL=$(PG_TEST_URL) $(UV) run pytest -q
 
 fmt: ## Format Python (ruff) and web (prettier)
 	$(UV) run ruff format .
@@ -112,7 +112,7 @@ stats: ## Show counts for data/db/current.sqlite
 # Prod: FastAPI serves the built UI itself on http://localhost:PORT.
 
 api: ## Run the API with auto-reload (dev)
-	$(UV) run uvicorn vinyl.api.app:app --reload --reload-dir src --host 0.0.0.0 --port $(PORT)
+	$(UV) run uvicorn deadwax.api.app:app --reload --reload-dir src --host 0.0.0.0 --port $(PORT)
 
 web: ## Run the web UI dev server (dev; needs `make api`)
 	cd web && $(NPM) run dev
@@ -125,7 +125,7 @@ web-build: ## Build the web UI into web/dist
 	cd web && $(NPM) run build
 
 serve: web-build ## Production: build UI, serve UI + API on :PORT
-	$(UV) run uvicorn vinyl.api.app:app --host 0.0.0.0 --port $(PORT)
+	$(UV) run uvicorn deadwax.api.app:app --host 0.0.0.0 --port $(PORT)
 
 # --- background jobs ---------------------------------------------------------
 # Survive closing the terminal. Each JOB has its own pid/log in data/run/, so the
@@ -169,8 +169,8 @@ clean: ## Remove caches and build artifacts (Python + web/dist)
 	rm -rf .pytest_cache build dist *.egg-info web/dist web/*.tsbuildinfo
 
 clean-partial: ## Remove interrupted downloads (*.part) and unfinished builds (*.building)
-	@if pgrep -f 'vinyl-data (download|build|update)' >/dev/null; then \
-	  echo "a vinyl-data process is running; stop it first"; exit 1; fi
+	@if pgrep -f 'deadwax-data (download|build|update)' >/dev/null; then \
+	  echo "a deadwax-data process is running; stop it first"; exit 1; fi
 	find $(DATA) \( -name '*.part' -o -name '*.building' \) -print -delete 2>/dev/null || true
 
 clean-db: ## Delete built Discogs databases (data/db) — asks first
@@ -191,9 +191,9 @@ pg-down: ## Stop the dev Postgres container (data is kept in a volume)
 	docker compose stop postgres
 
 pg-psql: ## Open psql on the dev Postgres
-	docker compose exec postgres psql -U crate crate
+	docker compose exec postgres psql -U deadwax deadwax
 
-PG_URL ?= postgresql://crate:crate-dev-only@127.0.0.1:55432/crate
+PG_URL ?= postgresql://deadwax:deadwax-dev-only@127.0.0.1:55432/deadwax
 pg-migrate: ## Copy data/collection.sqlite into Postgres (PG_URL); refuses if it has records
-	$(UV) run python -m vinyl.api.migrate --to $(PG_URL)
+	$(UV) run python -m deadwax.api.migrate --to $(PG_URL)
 

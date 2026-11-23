@@ -7,7 +7,7 @@ import json
 
 from test_read_once import EMPTY, GREATEST_HITS, add_batch, app_with  # noqa: F401
 
-from vinyl.api import record_level as RL
+from deadwax.api import record_level as RL
 
 
 def rel(rid: int, *, catno: str = "BS 2567", country: str = "US", year: int = 1972) -> dict:

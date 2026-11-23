@@ -4,6 +4,16 @@ Why the rules in `CLAUDE.md` exist: what was decided, when, and the real-data fi
 failed approaches behind each one. `CLAUDE.md` holds the current rules; this file holds the
 reasons. When a decision changes, add a dated entry here rather than rewriting the old one.
 
+## Name
+
+- **Deadwax** (2026-11-23). The app was "Crate" to its user and "vinyl" in code; both are
+  now Deadwax: package `deadwax`, CLI `deadwax-data`, settings `DEADWAX_*`, Postgres user
+  and database `deadwax` (volume `deadwax-pg`; the data was copied from `crate-pg`, which
+  is left until deleted by hand). Two internal names keep "crate": the phone's upload
+  queue (`crate-queue` in IndexedDB; renaming would strand photos waiting to upload) and
+  the old session cookie, still accepted so a phone signed in before the rename stays
+  signed in.
+
 ## Data
 
 - **Full Discogs XML dump, not the API.** The dump is CC0, so commercial use is fine, and
@@ -112,7 +122,7 @@ reasons. When a decision changes, add a dated entry here rather than rewriting t
 ## Runouts
 
 - **Typed, not photographed** (2026-11-20). Dead wax rarely photographs well enough to
-  read, even with side lighting and the contrast-enhanced copy (`VINYL_RUNOUT_ENHANCE`,
+  read, even with side lighting and the contrast-enhanced copy (`DEADWAX_RUNOUT_ENHANCE`,
   still in `extract.py`). Typing with a symbol/stamp palette and suggestions from the
   album's known runouts replaced runout photos. Runout photos and "better runout models"
   (ideas.md medium 1) were tabled, not rejected — see the review for a proposed one-off
@@ -196,7 +206,7 @@ reasons. When a decision changes, add a dated entry here rather than rewriting t
 - **Only hashes stored** for tokens, codes and sessions; codes are salted per request so a
   stolen copy of the table can't be checked against a precomputed list, and requests
   expire in 15 minutes.
-- **Single-user mode stays** (`VINYL_AUTH=off`) while accounts are built, so the owner's
+- **Single-user mode stays** (`DEADWAX_AUTH=off`) while accounts are built, so the owner's
   setup keeps working.
 - **Email provider** is picked before inviting anyone; codes go to the server log until
   then.

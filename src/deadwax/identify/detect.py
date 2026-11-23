@@ -6,8 +6,8 @@ photo, plus whatever artist/title it can read so the review screen can label the
 boxes. Boxes are approximate: the user checks and adjusts them before anything is
 created.
 
-Env: VINYL_DETECT_MODEL (default: VINYL_EXTRACT_MODEL, else claude-haiku-5-5),
-     VINYL_DETECT_EFFORT (default medium)
+Env: DEADWAX_DETECT_MODEL (default: DEADWAX_EXTRACT_MODEL, else claude-haiku-5-5),
+     DEADWAX_DETECT_EFFORT (default medium)
 """
 
 from __future__ import annotations
@@ -99,7 +99,7 @@ def detect(path: Path, client=None) -> Detection:
         client = anthropic.Anthropic()
 
     model = os.environ.get(
-        "VINYL_DETECT_MODEL", os.environ.get("VINYL_EXTRACT_MODEL", DEFAULT_MODEL)
+        "DEADWAX_DETECT_MODEL", os.environ.get("DEADWAX_EXTRACT_MODEL", DEFAULT_MODEL)
     )
     response = ask(
         client,
@@ -117,7 +117,7 @@ def detect(path: Path, client=None) -> Detection:
         ],
         output_config={
             "format": {"type": "json_schema", "schema": DETECT_SCHEMA},
-            "effort": os.environ.get("VINYL_DETECT_EFFORT", "medium"),
+            "effort": os.environ.get("DEADWAX_DETECT_EFFORT", "medium"),
         },
         **fallback_params(model),
     )

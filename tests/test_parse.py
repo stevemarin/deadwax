@@ -2,7 +2,7 @@ import gzip
 
 import pytest
 
-from vinyl.discogs.parse import PARSERS, iter_chunks, open_dump, parse_chunk
+from deadwax.discogs.parse import PARSERS, iter_chunks, open_dump, parse_chunk
 
 
 @pytest.mark.parametrize("kind", list(PARSERS))
@@ -31,7 +31,7 @@ def test_small_read_size_splits_across_buffers(dump_dir):
 def test_out_of_range_ints_are_dropped_not_fatal():
     from lxml import etree
 
-    from vinyl.discogs.parse import parse_release
+    from deadwax.discogs.parse import parse_release
 
     el = etree.fromstring(
         '<release id="9"><title>T</title><formats><format name="Vinyl" qty="99999999999999999999999"/>'

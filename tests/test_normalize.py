@@ -1,4 +1,4 @@
-from vinyl.discogs import normalize as N
+from deadwax.discogs import normalize as N
 
 
 def test_catno_key_variants_agree():

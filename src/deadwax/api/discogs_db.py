@@ -10,7 +10,7 @@ import re
 import sqlite3
 from pathlib import Path
 
-from vinyl.discogs import normalize as N
+from deadwax.discogs import normalize as N
 
 
 class NotBuilt(RuntimeError):

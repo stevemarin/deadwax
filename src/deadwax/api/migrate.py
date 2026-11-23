@@ -1,6 +1,6 @@
 """Copy a SQLite collection into Postgres (Phase 1, step 2).
 
-    uv run python -m vinyl.api.migrate --to postgresql://... [--from data/collection.sqlite]
+    uv run python -m deadwax.api.migrate --to postgresql://... [--from data/collection.sqlite]
     make pg-migrate
 
 Copies users, sessions, records, photo rows, the Claude call log and settings, in one
@@ -70,7 +70,7 @@ def main(argv: list[str] | None = None) -> None:
         target.close()
     for table, n in copied.items():
         print(f"  {table:14} {n}")
-    print(f"Copied into {target}. Set VINYL_DATABASE_URL to use it.")
+    print(f"Copied into {target}. Set DEADWAX_DATABASE_URL to use it.")
 
 
 if __name__ == "__main__":

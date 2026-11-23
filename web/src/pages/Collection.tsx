@@ -83,7 +83,7 @@ function sorted(items: ItemSummary[], key: SortKey, desc: boolean): ItemSummary[
 }
 
 // Sort choice is a per-device preference; storage can be unavailable (private mode).
-const SORT_STORE = "crate.sort";
+const SORT_STORE = "deadwax.sort";
 function loadSort(): { key: SortKey; desc: boolean } {
   try {
     const v = JSON.parse(localStorage.getItem(SORT_STORE) ?? "null");
@@ -191,7 +191,7 @@ export default function Collection() {
   return (
     <div className="page">
       <header className="topbar">
-        <h1>Crate</h1>
+        <h1>Deadwax</h1>
         {items && <span className="muted small">{items.length} records</span>}
         <Link to="/settings" className="icon-link" aria-label="Settings and collection report">
           ⚙︎
@@ -282,7 +282,7 @@ export default function Collection() {
           </div>
           <h2>No records yet</h2>
           <p className="muted">
-            Photograph the front, back and labels of a record and Crate will match it to its Discogs
+            Photograph the front, back and labels of a record and Deadwax will match it to its Discogs
             release.
           </p>
         </div>

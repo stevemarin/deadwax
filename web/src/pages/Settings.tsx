@@ -221,7 +221,7 @@ export default function Settings() {
       <section className="panel">
         <h3>About</h3>
         <p className="small">
-          Crate identifies the exact pressing of a record from photos of its labels, covers and
+          Deadwax identifies the exact pressing of a record from photos of its labels, covers and
           runout etchings.
         </p>
         <p className="small">
@@ -229,7 +229,7 @@ export default function Settings() {
           released by Discogs under CC0. Thanks to the Discogs community, who entered it.
         </p>
         <p className="small muted">
-          Crate is an independent app. It is not affiliated with, sponsored by or endorsed by
+          Deadwax is an independent app. It is not affiliated with, sponsored by or endorsed by
           Discogs.
         </p>
         <p className="small">
@@ -297,7 +297,7 @@ function DiscogsPanel() {
       ) : !link ? (
         <>
           <p className="small" style={{ marginTop: 0 }}>
-            Bring in your Discogs collection and wantlist. Crate only reads them; nothing on Discogs
+            Bring in your Discogs collection and wantlist. Deadwax only reads them; nothing on Discogs
             changes.
           </p>
           <button className="btn primary" onClick={connect} disabled={busy}>
@@ -384,7 +384,7 @@ function PrivacyPanel({ me, onMe }: { me: Me; onMe: (me: Me) => void }) {
           <p className="muted small" style={{ marginTop: 0 }}>
             {me.ai_consent_at
               ? `Agreed ${new Date(me.ai_consent_at * 1000).toLocaleDateString()}. Turning it off stops new scans; records already identified stay as they are.`
-              : "Off: barcodes are still read on Crate's own server, and you can search Discogs by hand."}
+              : "Off: barcodes are still read on Deadwax's own server, and you can search Discogs by hand."}
           </p>
         </>
       )}

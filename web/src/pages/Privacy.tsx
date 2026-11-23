@@ -21,14 +21,14 @@ export default function Privacy() {
       </header>
 
       <p className="draft small">
-        Draft — to be reviewed before Crate is offered to anyone else. Bracketed parts are
+        Draft — to be reviewed before Deadwax is offered to anyone else. Bracketed parts are
         placeholders.
       </p>
       <p className="muted small">Last updated {UPDATED}.</p>
 
       <h2>Who we are</h2>
       <p>
-        Crate is run by {OPERATOR}. Questions or requests about your data: {CONTACT}.
+        Deadwax is run by {OPERATOR}. Questions or requests about your data: {CONTACT}.
       </p>
 
       <h2>What we keep, and why</h2>
@@ -80,7 +80,7 @@ export default function Privacy() {
       <h2>Your Discogs account</h2>
       <p>
         Only if you connect it. We keep an access key Discogs gives us, encrypted, and use it only
-        to read your Discogs collection and wantlist when you import them; Crate never changes
+        to read your Discogs collection and wantlist when you import them; Deadwax never changes
         anything on Discogs. Imported records and your wantlist are kept like the rest of your
         collection. Disconnect any time in Settings: the key is deleted straight away.
       </p>
@@ -103,7 +103,7 @@ export default function Privacy() {
           The photo-reading log is kept for our cost records without anything that links it to you.
         </li>
         <li>Sign-in codes: until used or a day after they expire (15 minutes).</li>
-        <li>Being signed in: 90 days from when you last used Crate on that device.</li>
+        <li>Being signed in: 90 days from when you last used Deadwax on that device.</li>
       </ul>
 
       <h2>Your choices</h2>
@@ -123,7 +123,7 @@ export default function Privacy() {
       </ul>
 
       <h2>Children</h2>
-      <p>Crate isn't meant for children under 16, and we don't knowingly collect their data.</p>
+      <p>Deadwax isn't meant for children under 16, and we don't knowingly collect their data.</p>
 
       <h2>Changes</h2>
       <p>

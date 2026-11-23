@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import re
 
-from vinyl.discogs import normalize as N
+from deadwax.discogs import normalize as N
 
 from . import pressings
 from .match import TOP_GROUP_MARGIN

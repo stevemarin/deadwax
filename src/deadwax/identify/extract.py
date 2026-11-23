@@ -6,9 +6,9 @@ on labels -> disc count). Output is constrained to EXTRACTION_SCHEMA.
 
 Env:
     ANTHROPIC_API_KEY       required to enable extraction
-    VINYL_EXTRACT_MODEL     default claude-haiku-5-5 (cheapest; try claude-opus-5-5 if it struggles)
-    VINYL_EXTRACT_EFFORT    default medium
-    VINYL_RUNOUT_ENHANCE    1 = also send a contrast-enhanced copy of each runout photo
+    DEADWAX_EXTRACT_MODEL     default claude-haiku-5-5 (cheapest; try claude-opus-5-5 if it struggles)
+    DEADWAX_EXTRACT_EFFORT    default medium
+    DEADWAX_RUNOUT_ENHANCE    1 = also send a contrast-enhanced copy of each runout photo
                             (experiment: compare match results and cost with it off/on)
 """
 
@@ -219,7 +219,7 @@ def _encode_enhanced(path: Path, max_side: int) -> str:
 
 
 def enhance_runouts() -> bool:
-    return os.environ.get("VINYL_RUNOUT_ENHANCE", "") not in ("", "0", "false")
+    return os.environ.get("DEADWAX_RUNOUT_ENHANCE", "") not in ("", "0", "false")
 
 
 def _image(data: str) -> dict:
@@ -228,7 +228,7 @@ def _image(data: str) -> dict:
 
 def build_content(photos: list[tuple[str, Path]], role_labels: dict[str, str]) -> list[dict]:
     """photos: (role, path) in order. Each image is preceded by its number and role.
-    An enhanced runout copy (VINYL_RUNOUT_ENHANCE) shares its original's number, so
+    An enhanced runout copy (DEADWAX_RUNOUT_ENHANCE) shares its original's number, so
     `photo` references in the output still point at the user's photos."""
     content: list[dict] = []
     for n, (role, path) in enumerate(photos, start=1):
@@ -264,16 +264,16 @@ def ask(client, **params):
 
 def extract(photos: list[tuple[str, Path]], role_labels: dict[str, str], client=None) -> Extraction:
     client = _client(client)
-    model = os.environ.get("VINYL_EXTRACT_MODEL", DEFAULT_MODEL)
+    model = os.environ.get("DEADWAX_EXTRACT_MODEL", DEFAULT_MODEL)
     response = ask(
-            client,
+        client,
         model=model,
         max_tokens=16000,
         system=SYSTEM,
         messages=[{"role": "user", "content": build_content(photos, role_labels)}],
         output_config={
             "format": {"type": "json_schema", "schema": EXTRACTION_SCHEMA},
-            "effort": os.environ.get("VINYL_EXTRACT_EFFORT", "medium"),
+            "effort": os.environ.get("DEADWAX_EXTRACT_EFFORT", "medium"),
         },
         **fallback_params(model),
     )
@@ -321,7 +321,7 @@ def extract_many(
     as few requests as possible: one per BATCH_RECORDS records. Returns each record's
     reading (None if the model skipped it) and the requests made, for cost logging."""
     client = _client(client)
-    model = os.environ.get("VINYL_EXTRACT_MODEL", DEFAULT_MODEL)
+    model = os.environ.get("DEADWAX_EXTRACT_MODEL", DEFAULT_MODEL)
     out: list[dict | None] = []
     calls: list[Extraction] = []
     for start in range(0, len(records), BATCH_RECORDS):
@@ -333,7 +333,10 @@ def extract_many(
                 content.append({"type": "text", "text": f"Record {k}, photo {n}: {label}"})
                 content.append(_image(_encode(path, MAX_SIDE)))
         content.append(
-            {"type": "text", "text": f"Extract the identifying details of each of these {len(chunk)} records."}
+            {
+                "type": "text",
+                "text": f"Extract the identifying details of each of these {len(chunk)} records.",
+            }
         )
         response = ask(
             client,
@@ -343,7 +346,7 @@ def extract_many(
             messages=[{"role": "user", "content": content}],
             output_config={
                 "format": {"type": "json_schema", "schema": BATCH_SCHEMA},
-                "effort": os.environ.get("VINYL_EXTRACT_EFFORT", "medium"),
+                "effort": os.environ.get("DEADWAX_EXTRACT_EFFORT", "medium"),
             },
             **fallback_params(model),
         )

@@ -64,6 +64,8 @@ export interface QueueStatus {
   unavailable: boolean;
 }
 
+// Kept from when the app was called Crate: renaming it would strand photos still
+// waiting to upload on a phone.
 const DB_NAME = "crate-queue";
 const STORE = "records";
 const RETRY_MS = 30_000;

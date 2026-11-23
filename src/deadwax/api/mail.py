@@ -4,7 +4,7 @@ No provider is chosen yet (docs/ROADMAP.md: decide before inviting anyone), so t
 default "log" mailer writes the email to the server log, where you can copy the link
 or code while developing. A provider plugs in as another Mailer.
 
-Env: VINYL_MAIL = log (default)
+Env: DEADWAX_MAIL = log (default)
 """
 
 from __future__ import annotations
@@ -44,18 +44,18 @@ class MemoryMailer:
 
 
 def from_env() -> Mailer:
-    kind = os.environ.get("VINYL_MAIL", "log")
+    kind = os.environ.get("DEADWAX_MAIL", "log")
     if kind == "log":
         return LogMailer()
-    raise RuntimeError(f"unknown VINYL_MAIL={kind!r} (only 'log' so far)")
+    raise RuntimeError(f"unknown DEADWAX_MAIL={kind!r} (only 'log' so far)")
 
 
 def sign_in_email(to: str, link: str, code: str) -> Email:
     return Email(
         to=to,
-        subject=f"Your Crate sign-in code: {code}",
+        subject=f"Your Deadwax sign-in code: {code}",
         text=(
-            f"Sign in to Crate:\n\n{link}\n\n"
+            f"Sign in to Deadwax:\n\n{link}\n\n"
             f"Or type this code in the app: {code}\n\n"
             "The link and code work once, for 15 minutes. If you didn't ask to sign in, "
             "ignore this email."

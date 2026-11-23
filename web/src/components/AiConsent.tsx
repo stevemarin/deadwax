@@ -33,21 +33,21 @@ export default function AiConsent({
       <div className="sheet-body">
         <h3>Read your photos with Claude?</h3>
         <p>
-          To identify records, Crate sends the photos you take of them to <b>Anthropic</b>, whose
+          To identify records, Deadwax sends the photos you take of them to <b>Anthropic</b>, whose
           AI model Claude reads the printed text: artist, title, labels, catalog numbers. Matching
-          that with the Discogs data happens on Crate's own server.
+          that with the Discogs data happens on Deadwax's own server.
         </p>
         <ul className="small consent-points">
           <li>
             Photos are read once, when you add the records — again only for a label photo the
             covers didn't make up for, or when you ask.
           </li>
-          <li>Anthropic processes them for Crate and doesn't use them to train its models.</li>
+          <li>Anthropic processes them for Deadwax and doesn't use them to train its models.</li>
           <li>Your photos stay in your collection, without location data.</li>
           <li>You can change your mind any time in Settings.</li>
         </ul>
         <p className="muted small">
-          Without this, Crate still reads barcodes on its own server and you can search Discogs by
+          Without this, Deadwax still reads barcodes on its own server and you can search Discogs by
           hand. <Link to="/privacy">Privacy policy</Link>
         </p>
         {error && <p className="err small">{error}</p>}

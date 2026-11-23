@@ -21,7 +21,7 @@ Left out: other credits, release_track_artists, series, videos, mb_artists, and 
 artist / label tables and master child tables. When a feature needs one of them, add it to KEEP
 (and its indexes come along) — the full DB still has it.
 
-    vinyl-data thin                     # current.sqlite -> serving_YYYYMMDD.sqlite
+    deadwax-data thin                     # current.sqlite -> serving_YYYYMMDD.sqlite
     make thin
 """
 

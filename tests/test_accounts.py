@@ -7,13 +7,13 @@ import pytest
 from fastapi.testclient import TestClient
 from test_api import jpeg
 
-from vinyl.api import accounts as A
-from vinyl.api.mail import MemoryMailer
+from deadwax.api import accounts as A
+from deadwax.api.mail import MemoryMailer
 
 
 @pytest.fixture
 def make_app(tmp_path, db):
-    from vinyl.api.app import create_app
+    from deadwax.api.app import create_app
 
     path = type(tmp_path)(db.execute("PRAGMA database_list").fetchone()[2])
 
@@ -208,7 +208,7 @@ def test_single_user_mode_is_the_owner(make_app):
 
 
 def test_existing_collection_becomes_the_owners(make_app, collection_db):
-    """Records from before accounts belong to VINYL_OWNER_EMAIL's account."""
+    """Records from before accounts belong to DEADWAX_OWNER_EMAIL's account."""
     app, _ = make_app(auth=False)
     item = TestClient(app).post("/api/items").json()
     with collection_db.connect() as con:  # as if it predated accounts
@@ -226,10 +226,10 @@ def test_existing_collection_becomes_the_owners(make_app, collection_db):
 def test_migrate_sqlite_collection(tmp_path, collection_db):
     """The SQLite collection copies into the app's database (Postgres under
     `make test-pg`) and reads back the same; a second run is refused."""
-    from vinyl.api.accounts import Accounts
-    from vinyl.api.db import Database
-    from vinyl.api.migrate import migrate
-    from vinyl.api.store import Store
+    from deadwax.api.accounts import Accounts
+    from deadwax.api.db import Database
+    from deadwax.api.migrate import migrate
+    from deadwax.api.store import Store
 
     src = Database.sqlite(tmp_path / "old" / "collection.sqlite")
     store, accounts = Store(src, tmp_path / "photos"), Accounts(src)
@@ -259,9 +259,9 @@ def test_migrate_sqlite_collection(tmp_path, collection_db):
 
 
 def test_setting_the_owner_email_later_hands_over_the_collection(make_app):
-    """Started once without VINYL_OWNER_EMAIL: the placeholder owner got the records.
+    """Started once without DEADWAX_OWNER_EMAIL: the placeholder owner got the records.
     Setting the email later moves them (and settings) to the real owner."""
-    from vinyl.api.app import PLACEHOLDER_OWNER
+    from deadwax.api.app import PLACEHOLDER_OWNER
 
     app, _ = make_app(auth=False, owner_email=PLACEHOLDER_OWNER)
     c = TestClient(app)

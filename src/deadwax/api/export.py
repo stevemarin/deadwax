@@ -96,7 +96,7 @@ def build_zip(
         )
         z.writestr(
             "README.txt",
-            "Your Crate collection.\n\ncollection.csv - one row per record\n"
+            "Your Deadwax collection.\n\ncollection.csv - one row per record\n"
             "collection.json - everything, including what was read from your photos\n"
             "photos/ - your original photos, and crops (named ...-crop.jpg)\n",
         )

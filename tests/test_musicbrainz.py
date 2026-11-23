@@ -8,10 +8,10 @@ from pathlib import Path
 
 import pytest
 
-from vinyl.api.discogs_db import DiscogsDB
-from vinyl.discogs import musicbrainz as mb
-from vinyl.discogs import schema
-from vinyl.discogs.thin import thin
+from deadwax.api.discogs_db import DiscogsDB
+from deadwax.discogs import musicbrainz as mb
+from deadwax.discogs import schema
+from deadwax.discogs.thin import thin
 
 
 @pytest.mark.parametrize(

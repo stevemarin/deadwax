@@ -1,4 +1,4 @@
-// Typed client for the FastAPI backend (src/vinyl/api/app.py).
+// Typed client for the FastAPI backend (src/deadwax/api/app.py).
 
 export type Role =
   | "front"

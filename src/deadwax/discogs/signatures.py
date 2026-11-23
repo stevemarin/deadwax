@@ -9,7 +9,7 @@ Editors also set the credit's ANV (name as written) to the signature itself, so 
 are recorded too. Each mark carries the years and genres it worked in, which bound the
 era of a pressing that carries it (see docs/research-runouts-2026-11-21.md).
 
-Built into the full DB at the end of `build` (or by `vinyl-data signatures`) and
+Built into the full DB at the end of `build` (or by `deadwax-data signatures`) and
 copied into the serving DB by `thin`. The work runs in SQL temp tables so memory stays
 bounded on the full ~50 GB DB; it reads runouts twice (members' tokens, then how common
 the candidate tokens are across all vinyl).

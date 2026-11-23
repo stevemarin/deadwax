@@ -5,7 +5,7 @@ known exactly."""
 import cv2
 import numpy as np
 
-from vinyl.identify import segment
+from deadwax.identify import segment
 
 
 def carpet(h: int, w: int, seed: int = 1) -> np.ndarray:

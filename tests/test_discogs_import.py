@@ -10,7 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 from fakes import EXTRACTION, ScriptedClaude, _photo
 
-from vinyl.api import discogs_account as dga
+from deadwax.api import discogs_account as dga
 
 COLLECTION = [
     [  # page 1
@@ -94,7 +94,7 @@ class FakeDiscogs:
 
 @pytest.fixture
 def setup(tmp_path, db, monkeypatch):
-    from vinyl.api.app import create_app
+    from deadwax.api.app import create_app
 
     monkeypatch.setenv("DISCOGS_CONSUMER_KEY", "ck")
     monkeypatch.setenv("DISCOGS_CONSUMER_SECRET", "cs")
@@ -128,7 +128,7 @@ def connect(app, c):
 
 
 def test_not_configured(tmp_path, db):
-    from vinyl.api.app import create_app
+    from deadwax.api.app import create_app
 
     path = type(tmp_path)(db.execute("PRAGMA database_list").fetchone()[2])
     c = TestClient(create_app(data_dir=tmp_path, discogs_path=path, web_dist=tmp_path / "x"))

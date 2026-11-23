@@ -6,7 +6,7 @@ about those releases still comes from the monthly dump; only releases newer than
 dump fall back to the summary Discogs sends with each entry.
 
 Discogs only issues full-access tokens, so they're stored encrypted (Fernet, key from
-VINYL_SECRET_KEY or data/secret.key) and used only to read.
+DEADWAX_SECRET_KEY or data/secret.key) and used only to read.
 
 Endpoints are those used by the community `python3-discogs-client` (discogs.com's
 own docs refuse automated reads): request_token / authorize / access_token,
@@ -14,7 +14,7 @@ own docs refuse automated reads): request_token / authorize / access_token,
 /users/{u}/wants. One request at a time, honouring the rate-limit headers.
 
 Env: DISCOGS_CONSUMER_KEY, DISCOGS_CONSUMER_SECRET (register the app at
-discogs.com/settings/developers), VINYL_SECRET_KEY (optional).
+discogs.com/settings/developers), DEADWAX_SECRET_KEY (optional).
 """
 
 from __future__ import annotations
@@ -36,7 +36,7 @@ from .db import Database
 
 API = "https://api.discogs.com"
 AUTHORIZE_URL = "https://www.discogs.com/oauth/authorize"
-USER_AGENT = "CrateVinylApp/0.1"  # Discogs requires one; no user details in it
+USER_AGENT = "DeadwaxApp/0.1"  # Discogs requires one; no user details in it
 PER_PAGE = 100
 PENDING_TTL = 30 * 60  # an unfinished "connect" is forgotten after this
 
@@ -90,9 +90,9 @@ def configured() -> bool:
 
 # -- token encryption -------------------------------------------------------------
 def load_key(data_dir: Path) -> bytes:
-    """VINYL_SECRET_KEY, else a key file made on first use (data/ is never committed).
+    """DEADWAX_SECRET_KEY, else a key file made on first use (data/ is never committed).
     Losing the key only means reconnecting Discogs."""
-    env = os.environ.get("VINYL_SECRET_KEY")
+    env = os.environ.get("DEADWAX_SECRET_KEY")
     if env:
         return env.encode()
     path = data_dir / "secret.key"

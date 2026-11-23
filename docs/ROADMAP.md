@@ -55,7 +55,7 @@ been used on 2 records, with no Claude calls logged and no identifications verif
 - **Runout photos — tabled, one test pending.** Typing every record's dead wax is real
   friction and changes the pitch from "photograph it" to "photograph it and type". Before
   shelving photos for good: side-lit runout photos of ~20 records, read by Opus 5.5 (and
-  with `VINYL_RUNOUT_ENHANCE=1`), compared with typing. If it reads well enough, runout
+  with `DEADWAX_RUNOUT_ENHANCE=1`), compared with typing. If it reads well enough, runout
   photos could become the differentiator; the model choice stays the owner's.
 - **Cropping.** Suggested by the extraction call, adjustable by hand; originals kept;
   collection thumbnails and the report use the crop. _(built)_
@@ -93,7 +93,7 @@ been used on 2 records, with no Claude calls logged and no identifications verif
 This is the largest phase. Today's app assumes a single user everywhere.
 
 Progress (2026-11-20): **step 1 done** — accounts and per-user records (behind
-`VINYL_AUTH`). **Step 2 done** — the collection runs on Postgres (`VINYL_DATABASE_URL`;
+`DEADWAX_AUTH`). **Step 2 done** — the collection runs on Postgres (`DEADWAX_DATABASE_URL`;
 SQLite still works for one user / tests; `make pg-migrate` copies an existing collection;
 `make test-pg` runs the suite on Postgres). **Step 3 done** — AI consent (asked before the
 first scan, withdrawable), privacy policy page (draft: operator name, contact and host are

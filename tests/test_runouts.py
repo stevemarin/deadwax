@@ -1,8 +1,8 @@
 """Noisy runout matching, pressing groups and data-driven questions (no Claude)."""
 
-from vinyl.identify import pressings as P
-from vinyl.identify import runouts as R
-from vinyl.identify.match import Evidence, assess, match
+from deadwax.identify import pressings as P
+from deadwax.identify import runouts as R
+from deadwax.identify.match import Evidence, assess, match
 
 
 def test_side_of():
@@ -160,7 +160,7 @@ def test_matrix_prefixes_mono_stereo_and_sides():
 
 
 def test_roles():
-    from vinyl.identify.marks import Mark
+    from deadwax.identify.marks import Mark
 
     def mark(tok, role):
         return [Mark(tok, "company", 0, "x", role, "", 0.5, 100, None, None)]
@@ -193,8 +193,8 @@ def test_roles():
 def test_marks_lookup():
     import sqlite3
 
-    from vinyl.discogs import signatures
-    from vinyl.identify import marks as M
+    from deadwax.discogs import signatures
+    from deadwax.identify import marks as M
 
     con = sqlite3.connect(":memory:")
     assert M.lookup(con, ["RL"]) == {}  # a DB built before signatures

@@ -24,7 +24,7 @@ from __future__ import annotations
 import re
 from collections import Counter, defaultdict
 
-from vinyl.discogs import normalize as N
+from deadwax.discogs import normalize as N
 
 from . import runouts as R
 

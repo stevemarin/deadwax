@@ -9,8 +9,8 @@ then names only the candidates its own reading supports; a candidate a legible
 character contradicts is left out. You pick what to keep: a chosen runout is saved on
 the record like a typed one, and matching does the rest locally.
 
-Env: VINYL_RUNOUT_MODEL (default VINYL_EXTRACT_MODEL, else claude-haiku-5-5),
-     VINYL_RUNOUT_EFFORT (default medium)
+Env: DEADWAX_RUNOUT_MODEL (default DEADWAX_EXTRACT_MODEL, else claude-haiku-5-5),
+     DEADWAX_RUNOUT_EFFORT (default medium)
 """
 
 from __future__ import annotations
@@ -128,7 +128,7 @@ def check(
     into `candidates`, 0-based)."""
     client = _client(client)
     model = os.environ.get(
-        "VINYL_RUNOUT_MODEL", os.environ.get("VINYL_EXTRACT_MODEL", DEFAULT_MODEL)
+        "DEADWAX_RUNOUT_MODEL", os.environ.get("DEADWAX_EXTRACT_MODEL", DEFAULT_MODEL)
     )
     content: list[dict] = []
     for n, (side, strip) in enumerate(strips, start=1):
@@ -155,7 +155,7 @@ def check(
         messages=[{"role": "user", "content": content}],
         output_config={
             "format": {"type": "json_schema", "schema": SCHEMA},
-            "effort": os.environ.get("VINYL_RUNOUT_EFFORT", "medium"),
+            "effort": os.environ.get("DEADWAX_RUNOUT_EFFORT", "medium"),
         },
         **fallback_params(model),
     )

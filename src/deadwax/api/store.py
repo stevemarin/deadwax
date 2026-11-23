@@ -21,7 +21,7 @@ import uuid
 import zlib
 from pathlib import Path
 
-from vinyl.discogs import normalize as N
+from deadwax.discogs import normalize as N
 
 from .db import Database
 
@@ -599,7 +599,7 @@ class Store:
 
     def reassign_user(self, from_id: str, to_id: str) -> int:
         """Move everything of one user's to another (the placeholder owner's records
-        to the real owner, once VINYL_OWNER_EMAIL is set). Settings the target
+        to the real owner, once DEADWAX_OWNER_EMAIL is set). Settings the target
         already has win. Returns how many records moved."""
         with self.db.connect() as con:
             n = con.execute("UPDATE items SET user_id=? WHERE user_id=?", (to_id, from_id)).rowcount

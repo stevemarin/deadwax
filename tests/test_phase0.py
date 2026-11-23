@@ -6,7 +6,7 @@ import json
 import pytest
 from fakes import EXTRACTION, ScriptedClaude, _photo
 
-from vinyl.identify import costs
+from deadwax.identify import costs
 
 
 def test_cost_of_a_call():
@@ -94,7 +94,7 @@ def test_background_identify_failure_is_recorded(scripted):
 def test_interrupted_background_runs_resume(tmp_path, db, collection_db):
     from fastapi.testclient import TestClient
 
-    from vinyl.api.app import create_app
+    from deadwax.api.app import create_app
 
     path = type(tmp_path)(db.execute("PRAGMA database_list").fetchone()[2])
     kw = {"data_dir": tmp_path, "discogs_path": path, "web_dist": tmp_path / "nope"}
@@ -169,13 +169,13 @@ def test_report_pdf(client):
 def test_enhanced_runout_copy(tmp_path, monkeypatch):
     from PIL import Image
 
-    from vinyl.identify.extract import build_content
+    from deadwax.identify.extract import build_content
 
     Image.new("RGB", (800, 800), (10, 10, 10)).save(tmp_path / "r.jpg")
     photos = [("runout", tmp_path / "r.jpg")]
     labels = {"runout": "runout"}
     plain = build_content(photos, labels)
-    monkeypatch.setenv("VINYL_RUNOUT_ENHANCE", "1")
+    monkeypatch.setenv("DEADWAX_RUNOUT_ENHANCE", "1")
     enhanced = build_content(photos, labels)
     images = lambda c: sum(1 for b in c if b["type"] == "image")
     assert images(plain) == 1 and images(enhanced) == 2
@@ -186,7 +186,7 @@ def test_enhanced_runout_copy(tmp_path, monkeypatch):
 def scripted(tmp_path, db):
     from fastapi.testclient import TestClient
 
-    from vinyl.api.app import create_app
+    from deadwax.api.app import create_app
 
     path = db.execute("PRAGMA database_list").fetchone()[2]
 
@@ -215,7 +215,7 @@ def scripted(tmp_path, db):
 def client(tmp_path, db):
     from fastapi.testclient import TestClient
 
-    from vinyl.api.app import create_app
+    from deadwax.api.app import create_app
 
     path = db.execute("PRAGMA database_list").fetchone()[2]
     return TestClient(
@@ -347,7 +347,7 @@ def test_group_photo_without_claude(client):
 
 def test_group_photo_finds_records(scripted, monkeypatch):
     """When finding records on the photo isn't sure, Claude finds them."""
-    from vinyl.identify import segment
+    from deadwax.identify import segment
 
     monkeypatch.setattr(segment, "find", lambda path, want=None: segment.Found([], False, "cover"))
     found = {

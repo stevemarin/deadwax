@@ -4,12 +4,12 @@ services:
   postgres:
     image: postgres:17
     environment:
-      POSTGRES_USER: crate
-      POSTGRES_PASSWORD: crate-dev-only
-      POSTGRES_DB: crate
+      POSTGRES_USER: deadwax
+      POSTGRES_PASSWORD: deadwax-dev-only
+      POSTGRES_DB: deadwax
     ports:
       - "127.0.0.1:55432:5432" # this machine only (5432 is often taken by another Postgres)
     volumes:
-      - crate-pg:/var/lib/postgresql/data
+      - deadwax-pg:/var/lib/postgresql/data
 volumes:
-  crate-pg:
+  deadwax-pg:

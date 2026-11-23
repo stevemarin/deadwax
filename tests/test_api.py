@@ -8,7 +8,7 @@ from PIL import Image
 
 @pytest.fixture
 def client(tmp_path, db):
-    from vinyl.api.app import create_app
+    from deadwax.api.app import create_app
 
     # `db` fixture is the built fixture Discogs DB; find its path
     path = db.execute("PRAGMA database_list").fetchone()[2]
@@ -152,7 +152,7 @@ def test_search_and_confirm(client):
 
 
 def test_search_without_db(tmp_path):
-    from vinyl.api.app import create_app
+    from deadwax.api.app import create_app
 
     c = TestClient(
         create_app(
@@ -211,7 +211,7 @@ def test_rating_and_match_confidence(client):
 
 def test_match_confidence_from_identification(client, tmp_path, collection_db):
     """Choosing the release your answers narrowed it to records how."""
-    from vinyl.api.store import Store
+    from deadwax.api.store import Store
 
     item = client.post("/api/items").json()
     store = Store(collection_db, tmp_path / "photos")
@@ -226,7 +226,10 @@ def test_match_confidence_from_identification(client, tmp_path, collection_db):
                 "question": None,
                 "asked": ["stamp:STERLING"],
                 "answers": [
-                    {"question": "Is the word “STERLING” stamped or etched in the runout?", "answer": "Yes"}
+                    {
+                        "question": "Is the word “STERLING” stamped or etched in the runout?",
+                        "answer": "Yes",
+                    }
                 ],
             },
         },
@@ -247,7 +250,7 @@ def test_old_collection_db_migrates(tmp_path, db):
     match certainty, all without changing updated_at."""
     import sqlite3
 
-    from vinyl.api.app import create_app
+    from deadwax.api.app import create_app
 
     path = type(tmp_path)(db.execute("PRAGMA database_list").fetchone()[2])
     c = TestClient(create_app(data_dir=tmp_path, discogs_path=path, web_dist=tmp_path / "nope"))
@@ -312,7 +315,7 @@ def test_collection_search(client):
 
 def test_backfills_release_details(tmp_path, db, collection_db):
     """Items matched before released/tracks existed get them on the next start."""
-    from vinyl.api.app import create_app
+    from deadwax.api.app import create_app
 
     path = type(tmp_path)(db.execute("PRAGMA database_list").fetchone()[2])
     c = TestClient(create_app(data_dir=tmp_path, discogs_path=path, web_dist=tmp_path / "nope"))

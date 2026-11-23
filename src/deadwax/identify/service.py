@@ -22,7 +22,7 @@ import time
 from contextlib import closing
 from pathlib import Path
 
-from vinyl.api.discogs_db import DiscogsDB, NotBuilt
+from deadwax.api.discogs_db import DiscogsDB, NotBuilt
 
 from . import barcodes, extract, levels, pressings
 from .match import Evidence, assess, funnel, match

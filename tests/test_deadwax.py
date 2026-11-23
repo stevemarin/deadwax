@@ -10,7 +10,7 @@ import pytest
 from fakes import ScriptedClaude
 from fastapi.testclient import TestClient
 
-from vinyl.identify import deadwax
+from deadwax.identify import deadwax
 
 W, R_LABEL = 2400, 520  # photo size; label radius (the record fills most of the frame)
 
@@ -68,7 +68,7 @@ def test_no_label_no_strip(tmp_path):
 
 @pytest.fixture
 def record(tmp_path, db):
-    from vinyl.api.app import create_app
+    from deadwax.api.app import create_app
 
     path = type(tmp_path)(db.execute("PRAGMA database_list").fetchone()[2])
 

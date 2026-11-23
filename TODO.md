@@ -34,6 +34,6 @@ here; details are in docs/ROADMAP.md.
 
 - [ ] **Privacy policy placeholders** (`web/src/pages/Privacy.tsx`): operator name,
       contact email, hosting provider and region. Have it reviewed before anyone else
-      uses Crate.
+      uses Deadwax.
 - [ ] **Pick an email service** for sign-in emails (Resend, Postmark, …) before
       inviting anyone; until then codes only appear in the server log.

@@ -18,8 +18,8 @@ import sqlite3
 from dataclasses import dataclass, field, replace
 from difflib import SequenceMatcher
 
-from vinyl.discogs import normalize as N
-from vinyl.discogs import signatures as SIG
+from deadwax.discogs import normalize as N
+from deadwax.discogs import signatures as SIG
 
 from . import marks as M
 from . import pressings

@@ -16,7 +16,7 @@ EMPTY = {k: ([] if isinstance(v, list) else None) for k, v in EXTRACTION.items()
 
 @pytest.fixture
 def app_with(tmp_path, db):
-    from vinyl.api.app import create_app
+    from deadwax.api.app import create_app
 
     path = type(tmp_path)(db.execute("PRAGMA database_list").fetchone()[2])
 
@@ -287,7 +287,7 @@ def test_read_later_reads_the_batch_once_with_labels_added_after(app_with):
 
 def test_a_batch_left_waiting_is_read_anyway(app_with, monkeypatch):
     """The phone closed mid-batch: the records are read on the server after a while."""
-    import vinyl.api.app as app_module
+    import deadwax.api.app as app_module
 
     batch = {"records": [{"record": 1, **EXTRACTION}, {"record": 2, **EMPTY}]}
     c, claude = app_with(batch)

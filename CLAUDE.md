@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Personal vinyl-collection app: photograph a record (covers, labels), type its runouts,
+Deadwax (formerly Crate; package `deadwax`, settings `DEADWAX_*`), a personal vinyl-collection app: photograph a record (covers, labels), type its runouts,
 identify the exact Discogs release, keep it in your collection. Mobile-first web app used
 from an iPhone. Heading toward a sold product: web-first multi-user, then a Capacitor iOS
 app built on a Mac — see `docs/ROADMAP.md`. Until that phase there's no Mac/Xcode in the
@@ -12,11 +12,11 @@ removed): `docs/decisions.md`. Open review findings: `docs/review-2026-11-20.md`
 ## Layout
 
 ```text
-src/vinyl/discogs/    Discogs monthly dump -> SQLite (download, parse, build, CLI `vinyl-data`);
+src/deadwax/discogs/    Discogs monthly dump -> SQLite (download, parse, build, CLI `deadwax-data`);
                       artist sort names with MusicBrainz's artist dump (musicbrainz.py)
-src/vinyl/api/        FastAPI app: collection store, photo handling, Discogs queries,
+src/deadwax/api/        FastAPI app: collection store, photo handling, Discogs queries,
                       background identify jobs, PDF collection report (report.py)
-src/vinyl/identify/   photos -> release: records found in group photos locally (segment,
+src/deadwax/identify/   photos -> release: records found in group photos locally (segment,
                       OpenCV; detect = Claude fallback); Claude reads covers once (extract);
                       barcodes (zxing) + reading + typed runouts -> match/score (local)
                       -> pressing groups and questions from the Discogs data (pressings.py)
@@ -45,7 +45,7 @@ Use the Makefile (`make help` lists everything):
 - `make download` / `make build` / `make update` / `make sample LIMIT=...` — Discogs data.
 - `make thin` — serving copy of the Discogs DB for deployment (`discogs/thin.py`): vinyl
   releases and only the tables the app reads → `data/db/serving.sqlite`. Point the app at
-  it with `VINYL_DISCOGS`. The full DB stays the source of truth; a feature that needs a
+  it with `DEADWAX_DISCOGS`. The full DB stays the source of truth; a feature that needs a
   dropped table adds it to `thin.KEEP`. Of the credits it keeps only cutting/mastering
   ones (`release_extraartists`), for runout signatures; it keeps `release_artists` and
   their `artist_sort`, and the `masters` of vinyl releases (album-level records).
@@ -77,7 +77,7 @@ Use the Makefile (`make help` lists everything):
   don't take its tags, genres or ratings.
 - **Two databases, kept separate.** Discogs: `data/db/discogs_YYYYMMDD.sqlite`
   (`current.sqlite` symlink, read-only to the app). Collection: Postgres when
-  `VINYL_DATABASE_URL` is set, else `data/collection.sqlite` (never touched by rebuilds).
+  `DEADWAX_DATABASE_URL` is set, else `data/collection.sqlite` (never touched by rebuilds).
 - **Collection SQL runs on SQLite and Postgres**, through `api/db.py`: `?` placeholders,
   `{FLOAT}`/`{SERIAL_PK}` in DDL, `ON CONFLICT DO NOTHING` (not `INSERT OR IGNORE`; after
   `INSERT … SELECT` add `WHERE true`), no SQLite-only features (search is Python, see
@@ -162,7 +162,7 @@ Use the Makefile (`make help` lists everything):
   because `covers.status == "needs_label"` (the queue decides with `read: "auto"`), or
   "read them" on the record page. `cover_guess` is shown as a guess, never matched on.
 - **Models are the user's call** — don't change them. Reading uses `claude-haiku-5-5`
-  (`VINYL_EXTRACT_MODEL`, `VINYL_DETECT_MODEL`); Opus 5.5 is the step up. Photos labeled
+  (`DEADWAX_EXTRACT_MODEL`, `DEADWAX_DETECT_MODEL`); Opus 5.5 is the step up. Photos labeled
   by role (and record, in a batch); structured output via `output_config.format` (strict
   JSON schema). Refusal fallbacks only for non-Haiku models (`extract.fallback_params`):
   Haiku rejects a fallback list. Without `ANTHROPIC_API_KEY` the app runs barcode-only.
@@ -190,7 +190,7 @@ Use the Makefile (`make help` lists everything):
   cached as `<id>_strip.jpg` / `_stripc.jpg`; shown on the record page (`DeadWax.tsx`).
   Only when you tap "Check against Discogs runouts" (consent) does Claude get the strips,
   as-is and turned over, with the contenders' Discogs runouts numbered
-  (`identify/runout_check.py`, stage `runout`, `VINYL_RUNOUT_MODEL`): it transcribes
+  (`identify/runout_check.py`, stage `runout`, `DEADWAX_RUNOUT_MODEL`): it transcribes
   first, then names only candidates its reading supports. Stored as
   `identify.runout_check`; "Use this runout" saves it like a typed one; a release that
   fits every side can be chosen.
@@ -226,8 +226,8 @@ Use the Makefile (`make help` lists everything):
 
 - **Accounts**: passwordless email — one email with a link _and_ a 6-digit code (the code
   is what works in the home-screen app). `api/accounts.py`; only hashes of tokens, codes
-  and session ids are stored. `VINYL_AUTH=off` (default) = single-user: every request is
-  the owner (`VINYL_OWNER_EMAIL`), who adopts pre-account records on start. Email goes to
+  and session ids are stored. `DEADWAX_AUTH=off` (default) = single-user: every request is
+  the owner (`DEADWAX_OWNER_EMAIL`), who adopts pre-account records on start. Email goes to
   the server log until a provider is chosen (`api/mail.py`).
 - **Every route takes `user: CurrentUser`** and checks ownership (`item_or_404`,
   `photo_or_404`, `group_meta`): someone else's record is a 404. Collection-wide store
@@ -239,7 +239,7 @@ Use the Makefile (`make help` lists everything):
   purged). Change one, change the other.
 - **Discogs import** (`api/discogs_account.py`): OAuth 1.0a (HMAC via oauthlib), read
   only: `/oauth/identity`, collection folder 0, wants. Tokens Fernet-encrypted
-  (`VINYL_SECRET_KEY` or `data/secret.key`). Imported records: `source='discogs'`,
+  (`DEADWAX_SECRET_KEY` or `data/secret.key`). Imported records: `source='discogs'`,
   `verified_at` NULL until identification picks a release (`audit_result`
   confirmed/corrected). Re-imports skip known `discogs_instance_id`s, kept on tombstones
   so a deleted record never comes back. Releases newer than the dump fall back to
@@ -270,9 +270,9 @@ Use the Makefile (`make help` lists everything):
 - Python is 3.15 via uv; web uses Node 26, TypeScript 7, Vite 8, React 19.
 - Dev Postgres (Docker) listens on **127.0.0.1:55432**, not 5432: with WSL mirrored
   networking, 5432 is already taken by another Postgres on this machine.
-- Tests must never see the app's settings: `make` exports `.env` (VINYL_AUTH,
-  VINYL_DATABASE_URL, …) and `tests/conftest.py` clears them (`APP_ENV`). Add any new
-  VINYL_* setting there.
+- Tests must never see the app's settings: `make` exports `.env` (DEADWAX_AUTH,
+  DEADWAX_DATABASE_URL, …) and `tests/conftest.py` clears them (`APP_ENV`). Add any new
+  DEADWAX_* setting there.
 
 ## Conventions
 

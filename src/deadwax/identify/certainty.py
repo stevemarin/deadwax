@@ -34,7 +34,10 @@ def match_certainty(identify: dict | None, release_id: int) -> tuple[str | None,
         told = sum(a.get("answer") != "can't tell" for a in answers)
         level = "high" if told >= 2 else "medium"
         said = "; ".join(f"{a['question']} {a['answer']}" for a in answers[:4])
-        return level, f"Chosen after you answered {len(answers)} question{'s' * (len(answers) != 1)} ({said})."
+        return (
+            level,
+            f"Chosen after you answered {len(answers)} question{'s' * (len(answers) != 1)} ({said}).",
+        )
 
     if release_id in candidates:
         verdict = assessment.get("verdict")

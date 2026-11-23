@@ -68,7 +68,7 @@ export default function Login() {
   return (
     <div className="page login">
       <header className="topbar">
-        <h1>Crate</h1>
+        <h1>Deadwax</h1>
       </header>
 
       {token && busy ? (

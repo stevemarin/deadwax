@@ -7,10 +7,10 @@ import sqlite3
 
 import pytest
 
-from vinyl.discogs import schema, signatures
-from vinyl.identify import marks as M
-from vinyl.identify import pressings as P
-from vinyl.identify.match import Evidence, match
+from deadwax.discogs import schema, signatures
+from deadwax.identify import marks as M
+from deadwax.identify import pressings as P
+from deadwax.identify.match import Evidence, match
 
 TERRE_HAUTE, PITMAN, LUDWIG, SAX, GRAY = 9, 10, 7, 8, 11
 

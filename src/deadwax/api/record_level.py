@@ -22,8 +22,8 @@ from __future__ import annotations
 import json
 from typing import Protocol
 
-from vinyl.discogs import normalize as N
-from vinyl.identify import levels
+from deadwax.discogs import normalize as N
+from deadwax.identify import levels
 
 PHOTOS, YOU, DISCOGS = "photos", "you", "discogs"
 # Display fields a level sets (and clears when identification no longer supports one).

@@ -1,12 +1,12 @@
-"""vinyl-data: download Discogs dumps and build the SQLite database.
+"""deadwax-data: download Discogs dumps and build the SQLite database.
 
-vinyl-data list                      # dumps available this year
-vinyl-data download [--date D]       # fetch + verify (default: latest)
-vinyl-data build [--date D]          # parse into data/db/discogs_D.sqlite
-vinyl-data update                    # download + build latest, repoint current
-vinyl-data signatures [DB]           # (re)learn runout signatures into DB (default current)
-vinyl-data musicbrainz [DB]          # artist sort names from MusicBrainz into DB (downloads)
-vinyl-data stats [DB]
+deadwax-data list                      # dumps available this year
+deadwax-data download [--date D]       # fetch + verify (default: latest)
+deadwax-data build [--date D]          # parse into data/db/discogs_D.sqlite
+deadwax-data update                    # download + build latest, repoint current
+deadwax-data signatures [DB]           # (re)learn runout signatures into DB (default current)
+deadwax-data musicbrainz [DB]          # artist sort names from MusicBrainz into DB (downloads)
+deadwax-data stats [DB]
 """
 
 from __future__ import annotations
@@ -120,7 +120,9 @@ def cmd_stats(args) -> None:
 
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(
-        prog="vinyl-data", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+        prog="deadwax-data",
+        description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     sub = p.add_subparsers(dest="cmd", required=True)
 

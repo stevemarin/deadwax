@@ -5,7 +5,7 @@ It's documentation, not an appraisal: values are the owner's own numbers and the
 report says so. Wording matters here (docs/ROADMAP.md): never "certified".
 
 Text needs a Unicode TTF font (artists with accents, Japanese releases). The first
-of FONT_CANDIDATES that exists is used; set VINYL_REPORT_FONT to point at another.
+of FONT_CANDIDATES that exists is used; set DEADWAX_REPORT_FONT to point at another.
 Without one, the report falls back to a core font and replaces unsupported
 characters.
 """
@@ -21,7 +21,7 @@ from pathlib import Path
 from fpdf import FPDF
 from PIL import Image
 
-from vinyl.discogs import normalize as N
+from deadwax.discogs import normalize as N
 
 from .discogs_db import DiscogsDB, NotBuilt
 
@@ -59,7 +59,7 @@ CERTAINTY = {"high": "Certain", "medium": "Likely", "low": "Unsure"}
 
 
 def _font_path() -> Path | None:
-    env = os.environ.get("VINYL_REPORT_FONT")
+    env = os.environ.get("DEADWAX_REPORT_FONT")
     for p in ([env] if env else []) + FONT_CANDIDATES:
         if p and Path(p).is_file():
             return Path(p)
