@@ -127,7 +127,7 @@ Use the Makefile (`make help` lists everything):
   one.
 - Results carry a **funnel** (`match.funnel`): "Showing best X of N pressings …".
 - **Three levels** (`levels.py`, docs/plan-covers-first-2026-11-22.md): the contenders
-  say how far identification got: **album** (shared master; no master = the release),
+  say how far identification got: **album** (shared master; no master = the release, unless a contending master has the same artist and title: then it joins that album),
   **edition** (also same label + catno + country), **pressing** (one release, or entries
   with the same catno and the same recorded runouts). A printed country filters the
   contenders when any match (the matcher's 3 points never split editions). Without one,

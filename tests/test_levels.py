@@ -200,3 +200,15 @@ def test_preferred_country_is_assumed_when_nothing_printed_says():
 def test_preference_never_picks_between_albums():
     out = L.assess([cand(1, country="Canada"), cand(2, master=200, country="US")], preferred=["US"])
     assert out["level"] is None and out["release_ids"] == [1, 2]
+
+
+def test_an_entry_without_a_master_joins_the_album_of_the_same_name():
+    """Glass Houses: 13 entries under its master and one Discogs never grouped. That one
+    isn't another album; with the same label and catalog number it's the same edition."""
+    out = L.assess([cand(1, master=None), cand(2, master=100), cand(3, master=100, catno="X 2")])
+    assert out["level"] == L.ALBUM and out["master_id"] == 100
+    same = L.assess([cand(1, master=None), cand(2, master=100)])
+    assert same["level"] in (L.EDITION, L.PRESSING) and same["master_id"] == 100
+    # a different title is still a different album
+    other = L.assess([cand(1, master=None, title="Billion Dollar Babies"), cand(2, master=100)])
+    assert other["level"] is None and other["note"].startswith("Could be 2 albums")

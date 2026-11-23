@@ -100,6 +100,36 @@ def album_key(c: dict) -> int | tuple[str, int]:
     return c.get("master_id") or ("release", c["id"])
 
 
+def _name_key(c: dict) -> str | None:
+    """Artist and title folded for comparison (case, punctuation, Discogs' ' (2)')."""
+    artist, title = N.strip_discogs_suffix(c.get("artist")), c.get("title")
+    if not artist or not title:
+        return None
+    return re.sub(r"[^A-Z0-9]+", "", N.fold(f"{artist} {title}")) or None
+
+
+def group_albums(close: list[dict]) -> dict:
+    """Album key -> its best-ranked candidate. A release Discogs never put under a master
+    joins a candidate master with the same artist and title: it's an entry nobody
+    grouped, not another album (Glass Houses: 13 entries under the master, one without)."""
+    albums: dict = {}
+    for c in close:
+        albums.setdefault(album_key(c), c)
+    named = {}
+    for key, c in albums.items():
+        if not isinstance(key, tuple) and (n := _name_key(c)):
+            named.setdefault(n, key)
+    for key in [k for k in albums if isinstance(k, tuple)]:
+        n = _name_key(albums[key])
+        if n in named:
+            master = named[n]
+            first = albums.pop(key)
+            # keep the better-ranked of the two as the album's representative
+            if close.index(first) < close.index(albums[master]):
+                albums[master] = first
+    return albums
+
+
 def edition_label(c: dict) -> str | None:
     """The label and catalog number that place a candidate in an edition: the ones the
     reading matched (a release can list several), else its first (results stored before
@@ -112,8 +142,9 @@ def edition_catno(c: dict) -> str | None:
 
 
 def edition_key(c: dict) -> tuple:
+    """Label, catalog number, country. Only compared within one album (group_albums), so
+    an entry Discogs left without a master still joins its edition."""
     return (
-        album_key(c),
         N.fold(edition_label(c) or "").strip(),
         N.catno_key(edition_catno(c)),
         c.get("country") or None,
@@ -196,9 +227,7 @@ def assess(
             close = same
     out["release_ids"] = [c["id"] for c in close]
 
-    albums: dict = {}
-    for c in close:
-        albums.setdefault(album_key(c), c)
+    albums = group_albums(close)
     if len(albums) > 1:
         shown = "; ".join(_album_name(c) for c in list(albums.values())[:MAX_LISTED])
         more = " …" if len(albums) > MAX_LISTED else ""
@@ -206,7 +235,8 @@ def assess(
         return out
     top = close[0]
     out["level"] = ALBUM
-    out["master_id"] = top.get("master_id") or None
+    (key,) = albums
+    out["master_id"] = key if not isinstance(key, tuple) else None
 
     # Nothing printed said where it was made: assume the owner's preferred country (the
     # first one any edition is from), within this album only, and say so in the note.
