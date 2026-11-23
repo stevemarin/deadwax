@@ -37,6 +37,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
+import numpy as np
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import (
     FileResponse,
@@ -49,7 +50,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from vinyl.discogs import normalize as N
-from vinyl.identify import costs, detect, extract, levels, pressings, segment
+from vinyl.identify import costs, deadwax, detect, extract, levels, pressings, runout_check, segment
 from vinyl.identify import runouts as runout_match
 from vinyl.identify.certainty import match_certainty
 from vinyl.identify.match import Evidence
@@ -80,7 +81,7 @@ SESSION_COOKIE = "crate_session"
 # The owner account before VINYL_OWNER_EMAIL is set. ".invalid" can never receive mail,
 # so nobody can sign in as it.
 PLACEHOLDER_OWNER = "owner@crate.invalid"
-PHOTO_NAME = re.compile(r"^[A-Za-z0-9]+(_thumb|_crop)?\.jpg$")
+PHOTO_NAME = re.compile(r"^[A-Za-z0-9]+(_thumb|_crop|_strip|_stripc)?\.jpg$")
 
 
 class Answer(BaseModel):
@@ -226,6 +227,7 @@ def create_app(
     links = dga.DiscogsLinks(db, dga.load_key(data_dir))
     discogs = DiscogsDB(discogs_path)
     app = FastAPI(title="vinyl")
+    app.state.store = store  # tests set up states the API only reaches by many steps
     _fill_release_details(store, discogs)
     _fill_match_certainty(store)
     _fill_levels(store, discogs)
@@ -311,6 +313,9 @@ def create_app(
             if prev:
                 result["warnings"].append(prev)
                 result["read_error"] = prev
+        prev_check = (item.get("identify") or {}).get("runout_check")
+        if prev_check:
+            result["runout_check"] = prev_check  # what the dead wax showed still holds
         store.save_identify(item["id"], result)
         apply_level(item["id"], result)
         if reading is not None:
@@ -1089,6 +1094,116 @@ def create_app(
                 else:
                     for i in chunk:
                         queue_identify(i)
+
+    def strip_files(photo: dict) -> tuple[Path, Path]:
+        d = store.photo_dir / photo["item_id"]
+        return d / f"{photo['id']}_strip.jpg", d / f"{photo['id']}_stripc.jpg"
+
+    def ensure_strip(photo: dict) -> tuple[Path, Path] | None:
+        """The dead-wax photo straightened (and cleaned), made once and kept next to it.
+        None when no label was found in it."""
+        raw, clean = strip_files(photo)
+        if not (raw.is_file() and clean.is_file()):
+            full, _ = store.photo_paths(photo["item_id"], photo["id"])
+            strip = deadwax.straighten(full)
+            if strip is None:
+                return None
+            deadwax.save(strip, raw, clean)
+        return raw, clean
+
+    @app.get("/api/photos/{photo_id}/strip")
+    async def photo_strip(photo_id: str, user: CurrentUser, clean: bool = True):
+        """A dead-wax photo as a straight strip: the ring around the label unwrapped
+        into rows, with the light evened out unless clean=false."""
+        photo = photo_or_404(photo_id, user)
+        if not photo["role"].startswith("runout"):
+            raise HTTPException(404, "only dead-wax photos have a strip")
+        files = await asyncio.to_thread(ensure_strip, photo)
+        if files is None:
+            raise HTTPException(422, "couldn't find the label: retake with the label centred")
+        return FileResponse(
+            files[1] if clean else files[0], headers={"Cache-Control": "private, max-age=86400"}
+        )
+
+    @app.post("/api/items/{item_id}/runout-check")
+    async def check_runouts(item_id: str, user: CurrentUser):
+        """Claude compares the dead-wax photos (straightened) with the runouts Discogs
+        records for the pressings still in the running, and says which fit. Only when
+        you ask: it's the one time dead wax is sent (runout_check.py)."""
+        item = item_or_404(item_id, user)
+        if not claude_on():
+            raise HTTPException(503, "checking runouts needs ANTHROPIC_API_KEY")
+        require_ai_consent(user)
+        photos = [p for p in item["photos"] if p["role"].startswith("runout")]
+        if not photos:
+            raise HTTPException(422, "add photos of the dead wax first")
+        r = item.get("identify") or {}
+        ids = list(((r.get("level") or {}).get("release_ids")) or [])
+        ids = ids or [c["id"] for c in (r.get("candidates") or [])[:20]]
+        if item.get("release_id") and item["release_id"] not in ids:
+            ids.insert(0, item["release_id"])
+        if not ids:
+            raise HTTPException(422, "match the record first")
+        try:
+            runouts = discogs.album_runouts(None, [], ids[:60])
+        except NotBuilt as e:
+            raise HTTPException(503, str(e))
+        cands = runout_check.candidate_lines(runouts)
+        if not cands:
+            raise HTTPException(422, "Discogs records no runouts for these pressings")
+
+        def strips() -> list[tuple[dict, np.ndarray]]:
+            out = []
+            for p in photos:
+                files = ensure_strip(p)
+                if files is not None:
+                    out.append((p, deadwax.load(files[1])))
+            return out
+
+        made = await asyncio.to_thread(strips)
+        if not made:
+            raise HTTPException(422, "couldn't find the label in the dead-wax photos")
+        sides = [f"side {p['role'].removeprefix('runout_').upper()}" for p, _ in made]
+        try:
+            got = await asyncio.to_thread(
+                runout_check.check,
+                [(side, img) for side, (_, img) in zip(sides, made)],
+                cands,
+                claude_client,
+            )
+        except Exception as e:
+            raise HTTPException(502, f"checking the runouts failed: {e}")
+        log_calls(
+            item_id, [{"stage": "runout", "model": got.model, "usage": got.usage}], user["id"]
+        )
+        result = {
+            "at": time.time(),
+            "photos": [
+                {
+                    "photo_id": made[p["photo"]][0]["id"],
+                    "side": made[p["photo"]][0]["role"].removeprefix("runout_").upper(),
+                    "transcription": p.get("transcription", ""),
+                    "legibility": p.get("legibility"),
+                    "matches": [
+                        {
+                            "release_id": cands[m["candidate"]][0],
+                            "description": cands[m["candidate"]][1],
+                            "value": cands[m["candidate"]][2],
+                            "fit": m.get("fit"),
+                            "evidence": m.get("evidence", ""),
+                        }
+                        for m in p["matches"]
+                    ],
+                }
+                for p in got.photos
+            ],
+            "release_ids": ids[:60],
+        }
+        current = store.get_item(item_id) or item
+        store.save_identify(
+            item_id, {**(current.get("identify") or {}), "runout_check": result}, touch=False
+        )
+        return result
 
     @app.delete("/api/photos/{photo_id}", status_code=204)
     def delete_photo(photo_id: str, user: CurrentUser):

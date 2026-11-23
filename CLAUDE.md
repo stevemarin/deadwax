@@ -180,8 +180,20 @@ Use the Makefile (`make help` lists everything):
   GPS). One photo per role except `gatefold`/`inner`/`insert`/`other` and dead wax
   `runout_a`..`runout_f` (several per side); labels are `label_a`..`label_f`.
 - **Only covers and labels are read** (`service.READ_ROLES`): dead wax, inner sleeves,
-  inserts and posters are stored for refining and never sent to Claude (the privacy page
-  says so). Crop suggestions are numbered over the read photos only (`readable`).
+  inserts and posters are stored for refining and never sent to Claude in reading (the
+  privacy page says so). Crop suggestions are numbered over the read photos only
+  (`readable`).
+- **Dead wax is straightened, then checked, not read** (`identify/deadwax.py`): the ring
+  around the label (found by its edge; photos taken label-centred, whole ring in frame)
+  unwrapped into 4 rows, plus a copy with the light evened out (glare filled tightly:
+  people hold the light right by the etching). Served by `GET /api/photos/{id}/strip`,
+  cached as `<id>_strip.jpg` / `_stripc.jpg`; shown on the record page (`DeadWax.tsx`).
+  Only when you tap "Check against Discogs runouts" (consent) does Claude get the strips,
+  as-is and turned over, with the contenders' Discogs runouts numbered
+  (`identify/runout_check.py`, stage `runout`, `VINYL_RUNOUT_MODEL`): it transcribes
+  first, then names only candidates its reading supports. Stored as
+  `identify.runout_check`; "Use this runout" saves it like a typed one; a release that
+  fits every side can be chosen.
 - **Crops** sit next to the original (`<id>_crop.jpg`, thumbnail from the crop), never
   replace it; **Claude always reads originals**. Extraction suggests crops; a user crop
   (or "whole photo") is `crop_locked` and suggestions never touch it.

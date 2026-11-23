@@ -60,6 +60,9 @@ export interface Photo {
   crop_locked: boolean;
   /** From the crop when there is one. */
   thumb: string;
+  /** Dead wax only: the ring around the label straightened (add ?clean=false for the
+   * light as photographed). */
+  strip?: string | null;
   created_at: number;
 }
 
@@ -234,6 +237,27 @@ export interface IdentifyResult {
   narrow?: NarrowState | null;
   groups?: PressingGroup[];
   covers?: CoversStatus;
+  read_error?: string;
+  runout_check?: RunoutCheck;
+}
+
+/** What Claude saw in the dead-wax photos, against the contenders' Discogs runouts. */
+export interface RunoutCheck {
+  at: number;
+  release_ids: number[];
+  photos: {
+    photo_id: string;
+    side: string;
+    transcription: string;
+    legibility: "clear" | "partial" | "unreadable" | null;
+    matches: {
+      release_id: number;
+      description: string | null;
+      value: string;
+      fit: "exact" | "likely";
+      evidence: string;
+    }[];
+  }[];
 }
 
 export type Side = "A" | "B" | "C" | "D" | "E" | "F";
@@ -607,6 +631,9 @@ export const api = {
   identify: (id: string, read = false) =>
     req<Item>(`/api/items/${id}/identify${read ? "?read=true" : ""}`, { method: "POST" }),
   /** Queue it on the server and return at once; poll the item. */
+  /** Claude compares the dead-wax strips with the contenders' Discogs runouts. */
+  checkRunouts: (id: string) =>
+    req<RunoutCheck>(`/api/items/${id}/runout-check`, { method: "POST" }),
   /** Read a batch's covers and labels in one request, then match each record. */
   readBatch: (ids: string[]) =>
     req<Item[]>(`/api/items/read`, { method: "POST", body: JSON.stringify({ ids }) }),

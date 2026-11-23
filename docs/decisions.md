@@ -95,6 +95,12 @@ reasons. When a decision changes, add a dated entry here rather than rewriting t
   stream: a 6-record batch with labels asked for max_tokens 22000, which the SDK refuses
   without streaming, and the failure was hidden by the next local match (now kept as
   `read_error`).
+- **Dead wax: check against the candidates, on request** (2026-11-22). Read cold, dead
+  wax rarely came out right; straightened and shown next to the few runouts Discogs has
+  for the pressings still possible, it does: on the owner's centred photos, Can't Slow
+  Down's two sides fit one release exactly. So dead wax goes to Claude only when asked,
+  as strips plus numbered candidates, transcribed first so an offered string can't fill
+  in what isn't legible. Reading in the add flow still never sends it.
 - **Haiku first** (2026-11-20). The owner chose `claude-haiku-5-5` for reading, to be
   evaluated on real records; Opus 5.5 is the step up if Haiku struggles. Haiku doesn't
   support server-side refusal fallbacks and rejects a fallback list, hence

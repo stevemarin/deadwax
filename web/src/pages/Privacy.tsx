@@ -67,12 +67,14 @@ export default function Privacy() {
         catalog numbers — once, for the whole batch, after you've taken them all. A label photo is
         sent too if the covers didn't say which album it is, or if you ask for a record's photos to
         be read again. Finding each record in a photo of several happens on our own server; only
-        when that isn't sure is the photo sent to Claude to find them. Photos of the dead wax, inner
-        sleeves, inserts and posters stay with the record and are never sent. Matching that text
-        with release data, the runouts you type and any questions about pressings all happen on our
-        own server. Anthropic processes the photos for us under its commercial terms and doesn't use
-        them to train its models. You can withdraw your agreement in Settings at any time; barcodes
-        are then read on our own server only.
+        when that isn't sure is the photo sent to Claude to find them. Photos of the dead wax are
+        sent only when you tap “Check against Discogs runouts” on a record, straightened into a
+        strip, with the runouts Discogs lists for that record. Inner sleeves, inserts and posters
+        stay with the record and are never sent. Matching that text with release data, the runouts
+        you type and any questions about pressings all happen on our own server. Anthropic processes
+        the photos for us under its commercial terms and doesn't use them to train its models. You
+        can withdraw your agreement in Settings at any time; barcodes are then read on our own
+        server only.
       </p>
 
       <h2>Your Discogs account</h2>

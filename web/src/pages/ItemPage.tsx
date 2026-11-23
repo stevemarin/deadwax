@@ -17,6 +17,7 @@ import {
   type Release,
   type SearchResult,
 } from "../api";
+import DeadWax from "../components/DeadWax";
 import IdentifyPanel from "../components/IdentifyPanel";
 import PhotoViewer from "../components/PhotoViewer";
 import RunoutEntry from "../components/RunoutEntry";
@@ -117,6 +118,7 @@ export default function ItemPage() {
         onRefine={partial ? () => setRefining((r) => !r) : undefined}
         onKeep={partial ? keep : undefined}
       />
+      <DeadWax item={item} onItem={setItem} onChoose={choose} onViewPhoto={view} />
       <ImportNote item={item} />
       {item.wantlist && <WantlistNote match={item.wantlist} owned={item.release_id !== null} />}
 

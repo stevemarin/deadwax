@@ -1294,3 +1294,70 @@ input[type="file"] {
   border-color: var(--accent);
   color: var(--accent-ink);
 }
+
+/* dead wax, straightened (DeadWax.tsx) */
+.deadwax-strip {
+  margin: 0 0 14px;
+}
+.deadwax-strip figcaption {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.strip-tools {
+  display: flex;
+  gap: 12px;
+}
+.strip-tools .link-btn {
+  min-height: 44px;
+}
+.deadwax-strip img {
+  display: block;
+  width: 100%;
+  border-radius: 8px;
+  background: #000;
+  transition: transform 0.2s;
+}
+.deadwax-strip img.turned {
+  transform: rotate(180deg);
+}
+.runout-check {
+  margin-top: 12px;
+}
+.runout-check .notice {
+  margin-bottom: 12px;
+}
+.check-side {
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.check-side code,
+.runout-check li code {
+  font-size: 0.95rem;
+  word-break: break-word;
+}
+.check-side ul {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 0;
+}
+.check-side li {
+  margin-bottom: 10px;
+}
+.fit-badge {
+  display: inline-block;
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  background: var(--surface-2);
+  color: var(--ink);
+}
+.fit-badge.exact {
+  background: var(--ok);
+  color: #fff;
+}

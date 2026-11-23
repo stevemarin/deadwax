@@ -668,6 +668,8 @@ class Store:
             "crop_url": crop_url,
             "display": crop_url or f"{base}.jpg",
             "thumb": f"{base}_thumb.jpg{v}",
+            # dead wax: the ring straightened (made on first request)
+            "strip": f"/api/photos/{p['id']}/strip" if p["role"].startswith("runout") else None,
         }
 
     def photo_paths(self, item_id: str, photo_id: str) -> tuple[Path, Path]:
