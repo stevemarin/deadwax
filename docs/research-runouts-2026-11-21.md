@@ -89,7 +89,7 @@ never calls Claude": the owner's decision, and the input to the review's Opus te
 Optional: one offline Claude pass to structure the prose profiles (new Claude use; the
 model is the owner's call).
 
-## Sources
+## Other Sources
 
 - Discogs forum, Runout Symbols & Plant Codes: <https://www.discogs.com/forum/thread/707868>
 - ZappaFrenzy, Pressing Plants: <https://www.home.zappafrenzy.com/pressing_plants/>
