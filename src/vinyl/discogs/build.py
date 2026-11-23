@@ -94,8 +94,11 @@ def build(
     limit: int | None = None,
     kinds: tuple[str, ...] = KINDS,
     fts: bool = True,
+    musicbrainz_dump: Path | None = None,
 ) -> Path:
-    """Build `out_path` from dump_dir/discogs_{date}_{kind}.xml.gz files."""
+    """Build `out_path` from dump_dir/discogs_{date}_{kind}.xml.gz files. Artist sort
+    names use `musicbrainz_dump` (an artist_*.tar.xz) when given, else the Discogs rules
+    alone (the CLI passes the newest one downloaded)."""
     workers = workers or max(1, (os.cpu_count() or 2) - 1)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     tmp = out_path.with_name(out_path.name + ".building")
@@ -124,12 +127,10 @@ def build(
         print("Learning runout signatures…", flush=True)
         signatures.build(con)
     if "artists" in kinds:
-        # The newest MusicBrainz dump already downloaded (`make musicbrainz` fetches one);
-        # without it, sort names come from the Discogs rules alone.
-        dumps = sorted(musicbrainz.DUMPS.glob("artist_*.tar.xz"))
-        print(f"Artist sort names ({dumps[-1].name if dumps else 'no MusicBrainz dump'})…")
-        links = musicbrainz.read_dump(dumps[-1]) if dumps else iter(())
-        musicbrainz.build(con, links, dump=musicbrainz.dump_date(dumps[-1]) if dumps else "")
+        mb = musicbrainz_dump
+        print(f"Artist sort names ({mb.name if mb else 'no MusicBrainz dump'})…")
+        links = musicbrainz.read_dump(mb) if mb else iter(())
+        musicbrainz.build(con, links, dump=musicbrainz.dump_date(mb) if mb else "")
 
     meta = {
         "dump_date": date,

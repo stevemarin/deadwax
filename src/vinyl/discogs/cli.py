@@ -17,6 +17,7 @@ import sys
 from pathlib import Path
 
 from . import download as dl
+from . import musicbrainz as mb
 from .build import KINDS, build
 
 DATA = Path("data")
@@ -57,6 +58,8 @@ def cmd_build(args) -> None:
         limit=args.limit,
         kinds=tuple(args.kinds),
         fts=not args.no_fts,
+        # the newest MusicBrainz artist dump downloaded (`make musicbrainz` fetches one)
+        musicbrainz_dump=max(mb.DUMPS.glob("artist_*.tar.xz"), default=None),
     )
     print(f"Built {out}")
     if args.out is None and args.limit is None:
@@ -100,8 +103,6 @@ def cmd_signatures(args) -> None:
 def cmd_musicbrainz(args) -> None:
     """Artist sort names into an existing DB (musicbrainz.py); fetches the latest
     MusicBrainz artist dump unless --dump names one."""
-    from . import musicbrainz as mb
-
     dump = args.dump or mb.latest_dump()
     print(f"Artist sort names in {args.db.resolve().name} from {dump.name}")
     con = sqlite3.connect(args.db)
