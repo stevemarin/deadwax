@@ -1,5 +1,7 @@
+"use client";
+
 import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import Link from "next/link";
 import {
   api,
   identifying,
@@ -176,7 +178,7 @@ export default function IdentifyPanel({
               guess)
             </>
           ) : null}
-          . <Link to={`/items/${item.id}/capture`}>Photograph the label on the record</Link>, type
+          . <Link href={`/items/${item.id}/capture`}>Photograph the label on the record</Link>, type
           its runouts below, or search Discogs.
         </p>
       )}
@@ -330,7 +332,7 @@ function QuestionCard({
                 {runoutQ && (
                   <>
                     {" "}
-                    Or <Link to={`/items/${item.id}/capture`}>photograph the dead wax</Link> and
+                    Or <Link href={`/items/${item.id}/capture`}>photograph the dead wax</Link> and
                     read it from the photo.
                   </>
                 )}

@@ -1,5 +1,8 @@
+"use client";
+
 import { useEffect, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import Link from "next/link";
+import { useParams, useRouter } from "next/navigation";
 import {
   api,
   EXTRA_ROLES,
@@ -25,8 +28,8 @@ const EXTRA_SIDES: [Role, Role][] = [
  * offered here — e.g. runout photos from before — still show, so they can go.
  */
 export default function Capture() {
-  const { id } = useParams();
-  const navigate = useNavigate();
+  const { id } = useParams<{ id: string }>();
+  const router = useRouter();
   const [item, setItem] = useState<Item | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [slots, setSlots] = useState<Record<string, SlotState>>({});
@@ -87,7 +90,7 @@ export default function Capture() {
     return (
       <div className="page">
         <p className="err">{error}</p>
-        <Link to="/">Back</Link>
+        <Link href="/">Back</Link>
       </div>
     );
   if (!item)
@@ -107,7 +110,7 @@ export default function Capture() {
   return (
     <div className="page">
       <header className="topbar">
-        <Link to={`/items/${item.id}`} className="back" aria-label="Back to the record">
+        <Link href={`/items/${item.id}`} className="back" aria-label="Back to the record">
           ‹
         </Link>
         <h2>{item.title ?? "Photos"}</h2>
@@ -152,7 +155,7 @@ export default function Capture() {
         <button
           className="btn primary block"
           disabled={uploading}
-          onClick={() => navigate(`/items/${item.id}`, { state: { autoIdentify: true } })}
+          onClick={() => router.push(`/items/${item.id}?identify=1`)}
         >
           {uploading ? "Uploading…" : "Done"}
         </button>

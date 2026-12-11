@@ -1,5 +1,8 @@
+"use client";
+
 import { useEffect, useRef, useState } from "react";
-import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
+import Link from "next/link";
+import { useParams, useRouter, usePathname, useSearchParams } from "next/navigation";
 import {
   api,
   ApiError,
@@ -26,13 +29,14 @@ import { useCurrency } from "../currency";
 /** A record in your collection: its photos, and either its Discogs match or the
  *  tools to find one. Automatic identification from the photos plugs in here. */
 export default function ItemPage() {
-  const { id } = useParams();
-  const navigate = useNavigate();
-  const location = useLocation();
+  const { id } = useParams<{ id: string }>();
+  const router = useRouter();
+  const pathname = usePathname();
+  const search = useSearchParams();
   // Arriving from capture: identify straight away (once; not again on reload).
-  const [autoRun] = useState(() => Boolean(location.state?.autoIdentify));
+  const [autoRun] = useState(() => search.get("identify") === "1");
   useEffect(() => {
-    if (location.state?.autoIdentify) navigate(location.pathname, { replace: true, state: null });
+    if (search.get("identify") === "1") router.replace(pathname);
   }, []);
   const [item, setItem] = useState<Item | null>(null);
   const [viewing, setViewing] = useState<string | null>(null); // photo id
@@ -53,7 +57,7 @@ export default function ItemPage() {
     return (
       <div className="page">
         <p className="err">{error}</p>
-        <Link to="/">Back</Link>
+        <Link href="/">Back</Link>
       </div>
     );
   if (!item)
@@ -70,7 +74,7 @@ export default function ItemPage() {
   const remove = async () => {
     if (!confirm("Remove this record and its photos from your collection?")) return;
     await api.deleteItem(item.id);
-    navigate("/", { replace: true });
+    router.replace("/");
   };
 
   const matched = item.release_id !== null && !rematch;
@@ -87,7 +91,7 @@ export default function ItemPage() {
   return (
     <div className="page">
       <header className="topbar">
-        <Link to="/" className="back" aria-label="Back to collection">
+        <Link href="/" className="back" aria-label="Back to collection">
           ‹
         </Link>
         <h2>{item.title ?? "Unidentified record"}</h2>
@@ -104,7 +108,7 @@ export default function ItemPage() {
           />
         ))}
         <Link
-          to={`/items/${item.id}/capture`}
+          href={`/items/${item.id}/capture`}
           className="btn ghost"
           style={{ flex: "none", height: 96 }}
         >
@@ -347,7 +351,7 @@ function ImportNote({ item }: { item: Item }) {
           </a>
           . Photograph the label and both runouts to check it's really that pressing.
         </p>
-        <Link to={`/items/${item.id}/capture?mode=quick`} className="btn primary">
+        <Link href={`/items/${item.id}/capture?mode=quick`} className="btn primary">
           {item.photos.length ? "Add photos" : "Photograph it"}
         </Link>
       </section>

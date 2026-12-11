@@ -12,9 +12,7 @@ def client(tmp_path, db):
 
     # `db` fixture is the built fixture Discogs DB; find its path
     path = db.execute("PRAGMA database_list").fetchone()[2]
-    app = create_app(
-        data_dir=tmp_path, discogs_path=type(tmp_path)(path), web_dist=tmp_path / "nope"
-    )
+    app = create_app(data_dir=tmp_path, discogs_path=type(tmp_path)(path))
     return TestClient(app)
 
 
@@ -154,11 +152,7 @@ def test_search_and_confirm(client):
 def test_search_without_db(tmp_path):
     from deadwax.api.app import create_app
 
-    c = TestClient(
-        create_app(
-            data_dir=tmp_path, discogs_path=tmp_path / "missing.sqlite", web_dist=tmp_path / "nope"
-        )
-    )
+    c = TestClient(create_app(data_dir=tmp_path, discogs_path=tmp_path / "missing.sqlite"))
     assert c.get("/api/health").json()["discogs_db"] is False
     assert c.get("/api/search", params={"q": "x"}).status_code == 503
 
@@ -253,7 +247,7 @@ def test_old_collection_db_migrates(tmp_path, db):
     from deadwax.api.app import create_app
 
     path = type(tmp_path)(db.execute("PRAGMA database_list").fetchone()[2])
-    c = TestClient(create_app(data_dir=tmp_path, discogs_path=path, web_dist=tmp_path / "nope"))
+    c = TestClient(create_app(data_dir=tmp_path, discogs_path=path))
     item = c.post("/api/items").json()
     c.patch(f"/api/items/{item['id']}", json={"release_id": 1})
     con = sqlite3.connect(tmp_path / "collection.sqlite")
@@ -265,7 +259,7 @@ def test_old_collection_db_migrates(tmp_path, db):
         )
     before = c.get(f"/api/items/{item['id']}").json()["updated_at"]
 
-    c = TestClient(create_app(data_dir=tmp_path, discogs_path=path, web_dist=tmp_path / "nope"))
+    c = TestClient(create_app(data_dir=tmp_path, discogs_path=path))
     after = c.get(f"/api/items/{item['id']}").json()
     assert "price" not in after
     assert after["released"] == "1999-03"
@@ -318,14 +312,14 @@ def test_backfills_release_details(tmp_path, db, collection_db):
     from deadwax.api.app import create_app
 
     path = type(tmp_path)(db.execute("PRAGMA database_list").fetchone()[2])
-    c = TestClient(create_app(data_dir=tmp_path, discogs_path=path, web_dist=tmp_path / "nope"))
+    c = TestClient(create_app(data_dir=tmp_path, discogs_path=path))
     item = c.post("/api/items").json()
     c.patch(f"/api/items/{item['id']}", json={"release_id": 1})
     with collection_db.connect() as con:
         con.execute("UPDATE items SET released=NULL, tracks=NULL")
     before = c.get(f"/api/items/{item['id']}").json()["updated_at"]
 
-    c = TestClient(create_app(data_dir=tmp_path, discogs_path=path, web_dist=tmp_path / "nope"))
+    c = TestClient(create_app(data_dir=tmp_path, discogs_path=path))
     after = c.get(f"/api/items/{item['id']}").json()
     assert after["released"] and after["updated_at"] == before
     song = c.get("/api/releases/1").json()["tracks"][0]["title"]
