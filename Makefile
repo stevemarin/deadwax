@@ -37,7 +37,7 @@ WORKERS_ARG := $(if $(WORKERS),--workers $(WORKERS))
 .PHONY: help db-ready install web-install test test-pg test-fast fmt check list \
         download download-releases build build-no-fts sample update signatures musicbrainz thin stats \
         api web dev web-build serve web-e2e \
-        start stop stop-all status logs backup install-service uninstall-service \
+        start stop stop-all status logs backup push-to-server install-service uninstall-service \
         clean clean-partial clean-db clean-dumps distclean pg-up pg-down pg-psql pg-migrate
 
 help: ## Show this help
@@ -187,6 +187,10 @@ logs: ## Follow the log of JOB (default: serve)
 
 backup: ## Back up the collection DB, photos and keys to BACKUP_DEST (deploy/backup.sh)
 	@bash deploy/backup.sh
+
+HOST ?=
+push-to-server: ## Copy the Discogs serving DB + your collection to HOST=user@host (deploy/push-to-server.sh)
+	@bash deploy/push-to-server.sh "$(HOST)"
 
 # systemd doesn't read the shell profile, so the PATH (uv, node from nvm) is fixed here.
 SERVICE_PATH := $(dir $(shell command -v $(UV))):$(dir $(shell command -v node)):/usr/local/bin:/usr/bin:/bin

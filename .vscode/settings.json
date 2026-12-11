@@ -10,5 +10,8 @@
   // Pylance stays on for completion, hover and go-to-definition only:
   // no type checking and no diagnostics of its own, so problems aren't reported twice.
   "python.analysis.typeCheckingMode": "off",
-  "python.analysis.ignore": ["**"]
+  "python.analysis.ignore": [
+    "**"
+  ],
+  "sarif-viewer.connectToGithubCodeScanning": "off"
 }

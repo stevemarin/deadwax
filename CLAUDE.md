@@ -21,6 +21,7 @@ src/deadwax/identify/   photos -> release: records found in group photos locally
                       barcodes (zxing) + reading + typed runouts -> match/score (local)
                       -> pressing groups and questions from the Discogs data (pressings.py)
 deploy/               self-hosting: backup.sh (collection DB, photos, keys -> BACKUP_DEST),
+                      push-to-server.sh (serving DB + collection from the PC to the server),
                       systemd unit templates (docs/deploy-laptop.md)
 web/                  Next.js (App Router) + React + TypeScript front-end (PWA-ish, iPhone
                       home screen): routes in web/src/app/ are thin wrappers around client

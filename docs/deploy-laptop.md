@@ -63,16 +63,25 @@ git clone <your repo> ~/deadwax && cd ~/deadwax
 make install
 ```
 
-From your PC, copy over (through Tailscale: `rsync -aP <file> laptop:~/deadwax/...`):
+Then, from your PC (in its repo), copy the Discogs serving database and your collection:
 
-- **The Discogs serving database.** `data/db/serving.sqlite` is a symlink, so copy the
-  file it points to, e.g. `data/db/serving_20261101.sqlite`.
-- **`.env`.** Point `DEADWAX_DISCOGS` at the copied file, using the laptop's path.
-- **Your existing collection, if you have one:**
-  - `data/photos/` and `data/secret.key`. The key decrypts the stored Discogs tokens;
-    without it the Discogs import has to be connected again.
-  - The database. With Postgres, run `make backup` on the PC (see step 6), copy the dump
-    and restore it as in "Restoring" below. With SQLite, copy `data/collection.sqlite`.
+```bash
+make push-to-server HOST=you@laptop     # REMOTE_DIR=deadwax (in the home dir) by default
+```
+
+This runs `deploy/push-to-server.sh`, which copies:
+
+- **The Discogs serving database:** the file `data/db/serving.sqlite` points to, with
+  the symlink. About 13 GB; if the copy is interrupted, run it again and it carries on.
+- **The collection:** the database (a Postgres dump restored into the laptop's
+  Postgres, or the SQLite file, whichever the PC uses), `data/photos/` and
+  `data/secret.key` (it decrypts the stored Discogs tokens). It refuses if the laptop
+  already has records; `FORCE=1` replaces them.
+- **`.env`:** copied with `DEADWAX_DISCOGS` pointed at the laptop's path, if the laptop
+  has no `.env` yet. If it has one, the script only says what doesn't match.
+
+The app must be stopped on the laptop while it runs (`sudo systemctl stop deadwax`). For
+a new Discogs month later, `SKIP_COLLECTION=1` copies only the database (step 7).
 
 Try it once in the foreground: `make serve`, then open `http://<laptop>:8000`. The
 first start builds the web UI, so it takes a minute or two. Stop it with Ctrl-C.
@@ -174,5 +183,6 @@ sudo systemctl start deadwax
   start). Run `make install` first if dependencies changed. For the OS,
   `unattended-upgrades` (step 1) installs security fixes; run `sudo apt upgrade` now and
   then for the rest.
-- **A new Discogs month:** build and thin on the PC, copy the new `serving_*.sqlite` over,
-  point `DEADWAX_DISCOGS` at it, then restart the app and delete the old file.
+- **A new Discogs month:** build and thin on the PC, stop the app on the laptop, run
+  `make push-to-server HOST=you@laptop SKIP_COLLECTION=1` (it moves the
+  `serving.sqlite` link to the new file), start the app, and delete the old file there.
