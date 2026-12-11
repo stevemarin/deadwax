@@ -1,4 +1,6 @@
-import { Link } from "react-router-dom";
+"use client";
+
+import Link from "next/link";
 
 // Fill these in before inviting anyone (docs/ROADMAP.md, Phase 1 legal checklist).
 const OPERATOR = "[operator name]";
@@ -14,7 +16,7 @@ export default function Privacy() {
   return (
     <div className="page policy">
       <header className="topbar">
-        <Link to="/settings" className="back" aria-label="Back">
+        <Link href="/settings" className="back" aria-label="Back">
           ‹
         </Link>
         <h2>Privacy policy</h2>

@@ -3,7 +3,7 @@
 # type-check it. Formatter output is silent; type errors go to stderr with exit 2
 # so Claude sees them and fixes them.
 #   *.py                      -> ruff format, mypy (that file)
-#   web/**.{ts,tsx,css,json}  -> prettier --write; tsc -b for ts/tsx (whole web project)
+#   web/**.{ts,tsx,css,json}  -> prettier --write; tsc for ts/tsx (whole web project)
 set -uo pipefail
 
 root="${CLAUDE_PROJECT_DIR:-$(cd "$(dirname "$0")/../.." && pwd)}"
@@ -22,10 +22,10 @@ case "$rel" in
 $out"
     ;;
   web/*.ts|web/*.tsx|web/*.css|web/*.json)
-    case "$rel" in web/node_modules/*|web/dist/*|web/package-lock.json) exit 0 ;; esac
+    case "$rel" in web/node_modules/*|web/.next/*|web/test-results/*|web/package-lock.json) exit 0 ;; esac
     (cd web && npx --no-install prettier --write --log-level warn "${rel#web/}") >/dev/null 2>&1
     case "$rel" in *.ts|*.tsx)
-      out=$(cd web && npx --no-install tsc -b --pretty false 2>&1) || problems="tsc:
+      out=$(cd web && npx --no-install tsc --noEmit --pretty false 2>&1) || problems="tsc:
 $out" ;;
     esac
     ;;

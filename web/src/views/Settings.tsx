@@ -1,5 +1,8 @@
+"use client";
+
 import { useEffect, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import {
   api,
   type CostReport,
@@ -92,7 +95,7 @@ export default function Settings() {
   return (
     <div className="page">
       <header className="topbar">
-        <Link to="/" className="back" aria-label="Back to collection">
+        <Link href="/" className="back" aria-label="Back to collection">
           ‹
         </Link>
         <h2>Settings</h2>
@@ -233,7 +236,7 @@ export default function Settings() {
           Discogs.
         </p>
         <p className="small">
-          <Link to="/privacy">Privacy policy</Link>
+          <Link href="/privacy">Privacy policy</Link>
         </p>
       </section>
 
@@ -247,7 +250,7 @@ function DiscogsPanel() {
   const [status, setStatus] = useState<DiscogsStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [params] = useSearchParams();
+  const params = useSearchParams();
   const outcome = params.get("discogs"); // set by the return from Discogs
   const running = status?.link?.import_state === "running";
 
@@ -297,8 +300,8 @@ function DiscogsPanel() {
       ) : !link ? (
         <>
           <p className="small" style={{ marginTop: 0 }}>
-            Bring in your Discogs collection and wantlist. Deadwax only reads them; nothing on Discogs
-            changes.
+            Bring in your Discogs collection and wantlist. Deadwax only reads them; nothing on
+            Discogs changes.
           </p>
           <button className="btn primary" onClick={connect} disabled={busy}>
             Connect Discogs
@@ -323,7 +326,8 @@ function DiscogsPanel() {
               {p.collection.added > 0 && (
                 <>
                   {" "}
-                  Imported records are under <Link to="/">To check</Link> until you photograph them.
+                  Imported records are under <Link href="/">To check</Link> until you photograph
+                  them.
                 </>
               )}
             </p>
@@ -395,7 +399,7 @@ function PrivacyPanel({ me, onMe }: { me: Me; onMe: (me: Me) => void }) {
       <p className="muted small">
         A zip with your collection as a spreadsheet (CSV) and as JSON, and every photo you took.
       </p>
-      <Link to="/privacy" className="small">
+      <Link href="/privacy" className="small">
         Privacy policy
       </Link>
     </section>

@@ -1,5 +1,7 @@
+"use client";
+
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import Link from "next/link";
 import { api, mustAskConsent, type Me } from "../api";
 
 /**
@@ -39,8 +41,8 @@ export default function AiConsent({
         </p>
         <ul className="small consent-points">
           <li>
-            Photos are read once, when you add the records — again only for a label photo the
-            covers didn't make up for, or when you ask.
+            Photos are read once, when you add the records — again only for a label photo the covers
+            didn't make up for, or when you ask.
           </li>
           <li>Anthropic processes them for Deadwax and doesn't use them to train its models.</li>
           <li>Your photos stay in your collection, without location data.</li>
@@ -48,7 +50,7 @@ export default function AiConsent({
         </ul>
         <p className="muted small">
           Without this, Deadwax still reads barcodes on its own server and you can search Discogs by
-          hand. <Link to="/privacy">Privacy policy</Link>
+          hand. <Link href="/privacy">Privacy policy</Link>
         </p>
         {error && <p className="err small">{error}</p>}
         <div className="row sheet-actions">

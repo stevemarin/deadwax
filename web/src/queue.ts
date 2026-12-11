@@ -309,8 +309,13 @@ export async function pump(): Promise<void> {
   }
 }
 
-/** Call once at startup: resumes anything left from last time. */
+let started = false;
+
+/** Call at startup: resumes anything left from last time. Safe to call again
+ *  (React runs effects twice in development); only the first call does anything. */
 export function startQueue() {
+  if (started) return;
+  started = true;
   if (typeof indexedDB === "undefined") {
     emit({ unavailable: true });
     return;

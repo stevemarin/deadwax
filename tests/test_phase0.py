@@ -97,7 +97,7 @@ def test_interrupted_background_runs_resume(tmp_path, db, collection_db):
     from deadwax.api.app import create_app
 
     path = type(tmp_path)(db.execute("PRAGMA database_list").fetchone()[2])
-    kw = {"data_dir": tmp_path, "discogs_path": path, "web_dist": tmp_path / "nope"}
+    kw = {"data_dir": tmp_path, "discogs_path": path}
     client = TestClient(create_app(**kw))
     item = client.post("/api/items").json()
     client.post(
@@ -195,7 +195,6 @@ def scripted(tmp_path, db):
         app = create_app(
             data_dir=tmp_path,
             discogs_path=type(tmp_path)(path),
-            web_dist=tmp_path / "nope",
             claude_client=claude,
         )
         client = TestClient(app)
@@ -218,9 +217,7 @@ def client(tmp_path, db):
     from deadwax.api.app import create_app
 
     path = db.execute("PRAGMA database_list").fetchone()[2]
-    return TestClient(
-        create_app(data_dir=tmp_path, discogs_path=type(tmp_path)(path), web_dist=tmp_path / "x")
-    )
+    return TestClient(create_app(data_dir=tmp_path, discogs_path=type(tmp_path)(path)))
 
 
 # -- runout sides, crops, group photos ------------------------------------------

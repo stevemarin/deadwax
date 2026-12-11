@@ -6,7 +6,8 @@
 #   LIMIT=50000          records per file for `make sample`
 #   WORKERS=8            parser processes (default: CPUs - 1)
 #   JOB=serve            what start/stop/logs act on (serve, update, build, ...)
-#   PORT=8000            API / production server port
+#   PORT=8000            dev API port; in production, the public port (Next.js)
+#   API_PORT=8001        production API port (behind Next.js, this machine only)
 
 SHELL := /bin/bash
 .DEFAULT_GOAL := help
@@ -27,6 +28,7 @@ PIDFILE := $(RUN)/$(JOB).pid
 LOG     := $(RUN)/$(JOB).log
 LIMIT   ?= 50000
 PORT    ?= 8000
+API_PORT ?= 8001
 
 DATE_ARG    := $(if $(DATE),--date $(DATE))
 KINDS_ARG   := $(if $(KINDS),--kinds $(KINDS))
@@ -34,7 +36,7 @@ WORKERS_ARG := $(if $(WORKERS),--workers $(WORKERS))
 
 .PHONY: help db-ready install web-install test test-pg test-fast fmt check list \
         download download-releases build build-no-fts sample update signatures musicbrainz thin stats \
-        api web dev web-build serve \
+        api web dev web-build serve web-e2e \
         start stop stop-all status logs \
         clean clean-partial clean-db clean-dumps distclean pg-up pg-down pg-psql pg-migrate
 
@@ -53,7 +55,7 @@ web-install: ## Install web dependencies only
 
 test: ## Run Python tests + web typecheck
 	$(UV) run pytest -q
-	cd web && npx tsc -b
+	cd web && npx tsc --noEmit
 
 PG_TEST_URL ?= postgresql://deadwax:deadwax-dev-only@127.0.0.1:55432/deadwax
 test-pg: ## Run the Python tests on Postgres (make pg-up first)
@@ -67,7 +69,7 @@ check: ## Formatting check + type checks: ruff, mypy, prettier, tsc
 	$(UV) run ruff format --check .
 	$(UV) run mypy
 	cd web && npx prettier --check --log-level warn .
-	cd web && npx tsc -b
+	cd web && npx tsc --noEmit
 
 test-fast: ## Run Python tests, stop at first failure
 	$(UV) run pytest -q -x --ff
@@ -108,8 +110,8 @@ stats: ## Show counts for data/db/current.sqlite
 	$(CLI) stats
 
 # --- app ---------------------------------------------------------------------
-# Dev:  UI on http://localhost:5173 with hot reload, proxying /api to FastAPI on :PORT.
-# Prod: FastAPI serves the built UI itself on http://localhost:PORT.
+# Dev:  Next.js on http://localhost:5173 with hot reload, proxying /api to FastAPI on :PORT.
+# Prod: Next.js on http://localhost:PORT, proxying /api to FastAPI on 127.0.0.1:API_PORT.
 
 # The collection is in the dev Postgres when DEADWAX_DATABASE_URL points at it: start the
 # container (if Docker stopped it) and wait until it takes connections, instead of the
@@ -132,11 +134,19 @@ dev: ## Run API + web UI dev servers together; Ctrl-C stops both
 	@trap 'kill 0' INT TERM EXIT; \
 	  $(MAKE) --no-print-directory api & $(MAKE) --no-print-directory web & wait
 
-web-build: ## Build the web UI into web/dist
-	cd web && $(NPM) run build
+# The API address is fixed into the build (Next reads its rewrites at build time).
+web-build: ## Build the web UI (Next.js standalone server in web/.next/standalone)
+	cd web && DEADWAX_API_URL=http://127.0.0.1:$(API_PORT) $(NPM) run build
+	cp -r web/.next/static web/.next/standalone/.next/static
+	cp -r web/public web/.next/standalone/public
 
-serve: db-ready web-build ## Production: build UI, serve UI + API on :PORT
-	$(UV) run uvicorn deadwax.api.app:app --host 0.0.0.0 --port $(PORT)
+serve: db-ready web-build ## Production: UI on :PORT, API behind it on 127.0.0.1:API_PORT
+	@trap 'kill 0' INT TERM EXIT; \
+	  $(UV) run uvicorn deadwax.api.app:app --host 127.0.0.1 --port $(API_PORT) & \
+	  HOSTNAME=0.0.0.0 PORT=$(PORT) node web/.next/standalone/server.js & wait
+
+web-e2e: ## Browser tests (Playwright) against a running app: `make dev` first
+	cd web && npx playwright test
 
 # --- background jobs ---------------------------------------------------------
 # Survive closing the terminal. Each JOB has its own pid/log in data/run/, so the

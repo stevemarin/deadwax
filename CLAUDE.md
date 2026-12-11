@@ -20,8 +20,11 @@ src/deadwax/identify/   photos -> release: records found in group photos locally
                       OpenCV; detect = Claude fallback); Claude reads covers once (extract);
                       barcodes (zxing) + reading + typed runouts -> match/score (local)
                       -> pressing groups and questions from the Discogs data (pressings.py)
-web/                  Vite + React + TypeScript front-end (PWA-ish, iPhone home screen);
-                      batch-scan queue in web/src/queue.ts (IndexedDB)
+web/                  Next.js (App Router) + React + TypeScript front-end (PWA-ish, iPhone
+                      home screen): routes in web/src/app/ are thin wrappers around client
+                      screens in web/src/views/ (not src/pages/: Next would read that as its
+                      Pages Router); batch-scan queue in web/src/queue.ts (IndexedDB);
+                      Playwright browser tests in web/e2e/
 tests/                pytest; fixtures are real dump samples + hand-written releases/masters
 data/                 gitignored: dumps/, db/, collection.sqlite, photos/, run/ (job pids/logs)
 ```
@@ -39,8 +42,11 @@ Use the Makefile (`make help` lists everything):
   errors in older modules (match.py, images.py, barcodes.py, ...), so `make check` fails
   until those are cleaned up. Prettier reformats Markdown: never start a wrapped line
   with `+` or `-` (it becomes a list item).
-- `make dev` — API :8000 with reload + Vite :5173 with hot reload (proxies /api, /photos).
-- `make start` / `make stop` — background production server (builds web/dist, serves on :8000).
+- `make dev` — API :8000 with reload + Next.js :5173 with hot reload (rewrites /api, /photos
+  to the API: `web/next.config.ts`, `DEADWAX_API_URL`).
+- `make start` / `make stop` — background production server: Next.js standalone on :8000,
+  FastAPI behind it on 127.0.0.1:8001 (`API_PORT`). The API address is fixed at build time.
+- `make web-e2e` — Playwright browser tests against a running app (`make dev` first).
   `make start JOB=update` runs a data refresh alongside; `make status`, `make logs JOB=...`.
 - `make download` / `make build` / `make update` / `make sample LIMIT=...` — Discogs data.
 - `make thin` — serving copy of the Discogs DB for deployment (`discogs/thin.py`): vinyl
@@ -204,7 +210,7 @@ Use the Makefile (`make help` lists everything):
   counted per record). The user fixes boxes; each box becomes a
   quick-mode draft with its cut-out as `front` (or `label_a`). The backs photo reuses the
   boxes (`back_group`/`back_boxes` → `back` or `label_b`). Originals in `photos/_groups/`.
-- **One way to add records** (`/add`, pages/Scan.tsx), the same for 1 record or many:
+- **One way to add records** (`/add`, views/Scan.tsx), the same for 1 record or many:
   fronts photo → boxes → backs photo → optionally the discs laid out where the covers
   were: side A labels photo (detected, paired with records by position, `pairing.ts`)
   and side B (flipped in place, same boxes) → records created with all cut-outs
@@ -233,7 +239,7 @@ Use the Makefile (`make help` lists everything):
   `photo_or_404`, `group_meta`): someone else's record is a 404. Collection-wide store
   queries take `user_id`. Photo files go through an owner-checked route, not a static
   mount.
-- **Privacy promises are code**: `web/src/pages/Privacy.tsx` describes retention and
+- **Privacy promises are code**: `web/src/views/Privacy.tsx` describes retention and
   deletion as implemented (tombstones keep only id/owner/timestamps; account deletion is
   a hard delete, `api_calls` kept as user 'deleted'; expired sign-ins and sessions
   purged). Change one, change the other.
@@ -267,7 +273,7 @@ Use the Makefile (`make help` lists everything):
   navigate between them mid-upload (it remounts and drops upload state).
 - Environment is WSL2: the phone can't reach it directly — Tailscale (`tailscale serve`)
   or WSL mirrored networking. See README.
-- Python is 3.15 via uv; web uses Node 26, TypeScript 7, Vite 8, React 19.
+- Python is 3.15 via uv; web uses Node 26, TypeScript 7, Next.js 16, React 19.
 - Dev Postgres (Docker) listens on **127.0.0.1:55432**, not 5432: with WSL mirrored
   networking, 5432 is already taken by another Postgres on this machine.
 - Tests must never see the app's settings: `make` exports `.env` (DEADWAX_AUTH,

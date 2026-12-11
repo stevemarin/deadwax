@@ -1,5 +1,8 @@
+"use client";
+
 import { useEffect, useRef, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import { api } from "../api";
 
 /** Only same-site paths, so a crafted link can't bounce you elsewhere after sign-in. */
@@ -13,8 +16,8 @@ function safeNext(next: string | null): string {
  * sign-in separate from the app.
  */
 export default function Login() {
-  const [params] = useSearchParams();
-  const navigate = useNavigate();
+  const params = useSearchParams();
+  const router = useRouter();
   const next = safeNext(params.get("next"));
   const token = params.get("token");
   const [email, setEmail] = useState("");
@@ -31,7 +34,7 @@ export default function Login() {
     setBusy(true);
     api
       .signInWithToken(token)
-      .then(() => navigate(next, { replace: true }))
+      .then(() => router.replace(next))
       .catch((e) => {
         setError(`${(e as Error).message}. Ask for a new one below.`);
         setBusy(false);
@@ -58,7 +61,7 @@ export default function Login() {
     setError(null);
     try {
       await api.signInWithCode(email, code);
-      navigate(next, { replace: true });
+      router.replace(next);
     } catch (err) {
       setError((err as Error).message);
       setBusy(false);
@@ -143,7 +146,7 @@ export default function Login() {
       )}
       {error && <p className="err small">{error}</p>}
       <p className="muted small">
-        <Link to="/privacy">Privacy policy</Link>
+        <Link href="/privacy">Privacy policy</Link>
       </p>
     </div>
   );

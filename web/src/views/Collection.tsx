@@ -1,5 +1,8 @@
+"use client";
+
 import { useEffect, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import Link from "next/link";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   api,
   identifying,
@@ -84,6 +87,7 @@ function sorted(items: ItemSummary[], key: SortKey, desc: boolean): ItemSummary[
 
 // Sort choice is a per-device preference; storage can be unavailable (private mode).
 const SORT_STORE = "deadwax.sort";
+const DEFAULT_SORT: { key: SortKey; desc: boolean } = { key: "recent", desc: true };
 function loadSort(): { key: SortKey; desc: boolean } {
   try {
     const v = JSON.parse(localStorage.getItem(SORT_STORE) ?? "null");
@@ -91,7 +95,7 @@ function loadSort(): { key: SortKey; desc: boolean } {
   } catch {
     /* fall through */
   }
-  return { key: "recent", desc: true };
+  return DEFAULT_SORT;
 }
 function saveSort(v: { key: SortKey; desc: boolean }) {
   try {
@@ -107,10 +111,14 @@ export default function Collection() {
   const [items, setItems] = useState<ItemSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>("all");
-  const [sort, setSort] = useState(loadSort);
+  const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>(DEFAULT_SORT);
+  // The saved sort is read after the first render, so server and browser render the same.
+  useEffect(() => setSort(loadSort()), []);
 
   // Search lives in the URL so coming back from a record restores it.
-  const [params, setParams] = useSearchParams();
+  const params = useSearchParams();
+  const router = useRouter();
+  const pathname = usePathname();
   const [text, setText] = useState(() => params.get("q") ?? "");
   const [field, setField] = useState<SearchField | null>(() => {
     const f = params.get("field");
@@ -130,8 +138,9 @@ export default function Collection() {
     const p = new URLSearchParams();
     if (text) p.set("q", text);
     if (text && field) p.set("field", field);
-    setParams(p, { replace: true });
-    // setParams is left out of the deps: its identity changes with the URL.
+    const qs = p.toString();
+    router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+    // router/pathname are left out of the deps: this only mirrors the search into the URL.
   }, [text, field]);
 
   // Search as you type: short debounce, and a newer keystroke cancels the older request.
@@ -193,7 +202,7 @@ export default function Collection() {
       <header className="topbar">
         <h1>Deadwax</h1>
         {items && <span className="muted small">{items.length} records</span>}
-        <Link to="/settings" className="icon-link" aria-label="Settings and collection report">
+        <Link href="/settings" className="icon-link" aria-label="Settings and collection report">
           ⚙︎
         </Link>
       </header>
@@ -282,8 +291,8 @@ export default function Collection() {
           </div>
           <h2>No records yet</h2>
           <p className="muted">
-            Photograph the front, back and labels of a record and Deadwax will match it to its Discogs
-            release.
+            Photograph the front, back and labels of a record and Deadwax will match it to its
+            Discogs release.
           </p>
         </div>
       )}
@@ -300,7 +309,7 @@ export default function Collection() {
           <Link
             key={item.id}
             className="card"
-            to={
+            href={
               item.status === "draft" && item.photo_count === 0
                 ? `/items/${item.id}/capture`
                 : `/items/${item.id}`
@@ -333,7 +342,7 @@ export default function Collection() {
       </div>
 
       <div className="bottom-bar">
-        <Link to="/add" className="btn primary block">
+        <Link href="/add" className="btn primary block">
           ＋ Add records
         </Link>
       </div>

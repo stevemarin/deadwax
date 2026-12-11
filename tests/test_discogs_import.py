@@ -105,7 +105,6 @@ def setup(tmp_path, db, monkeypatch):
         app = create_app(
             data_dir=tmp_path,
             discogs_path=path,
-            web_dist=tmp_path / "nope",
             claude_client=ScriptedClaude(*claude_responses),
             discogs_transport=httpx.MockTransport(fake),
         )
@@ -131,7 +130,7 @@ def test_not_configured(tmp_path, db):
     from deadwax.api.app import create_app
 
     path = type(tmp_path)(db.execute("PRAGMA database_list").fetchone()[2])
-    c = TestClient(create_app(data_dir=tmp_path, discogs_path=path, web_dist=tmp_path / "x"))
+    c = TestClient(create_app(data_dir=tmp_path, discogs_path=path))
     assert c.get("/api/discogs").json() == {"configured": False, "link": None, "wants": 0}
     assert c.post("/api/discogs/connect").status_code == 503
     assert c.post("/api/discogs/import").status_code == 409

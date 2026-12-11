@@ -22,9 +22,7 @@ def app_with(tmp_path, db):
 
     def make(*responses):
         claude = ScriptedClaude(*responses)
-        app = create_app(
-            data_dir=tmp_path, discogs_path=path, web_dist=tmp_path / "nope", claude_client=claude
-        )
+        app = create_app(data_dir=tmp_path, discogs_path=path, claude_client=claude)
         c = TestClient(app)
         c.put("/api/me/consent", json={"ai": True})
         return c, claude

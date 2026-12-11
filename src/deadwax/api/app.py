@@ -7,7 +7,6 @@ Env:
     DEADWAX_DATABASE_URL  the collection database: postgresql://... (default: the SQLite
                     file $DEADWAX_DATA/collection.sqlite, fine for one user on one machine)
     DEADWAX_DISCOGS   Discogs DB path (default $DEADWAX_DATA/db/current.sqlite)
-    DEADWAX_WEB_DIST  built front-end to serve at / (default ./web/dist, if present)
     DEADWAX_AUTH      off (default): single-user, no sign-in, everything is the owner's;
                     on: email sign-in, each user sees only their own collection
     DEADWAX_OWNER_EMAIL  the owner's account: records from before accounts belong to it,
@@ -46,7 +45,6 @@ from fastapi.responses import (
     Response,
     StreamingResponse,
 )
-from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from deadwax.discogs import normalize as N
@@ -216,7 +214,6 @@ class SettingsPatch(BaseModel):
 def create_app(
     data_dir: Path | None = None,
     discogs_path: Path | None = None,
-    web_dist: Path | None = None,
     claude_client=None,
     auth: bool | None = None,
     owner_email: str | None = None,
@@ -230,7 +227,6 @@ def create_app(
     discogs_path = discogs_path or Path(
         os.environ.get("DEADWAX_DISCOGS", data_dir / "db" / "current.sqlite")
     )
-    web_dist = web_dist or Path(os.environ.get("DEADWAX_WEB_DIST", "web/dist"))
 
     database_url = database_url or os.environ.get("DEADWAX_DATABASE_URL")
     db = Database(database_url) if database_url else Database.sqlite(data_dir / "collection.sqlite")
@@ -1404,17 +1400,6 @@ def create_app(
         if rel is None:
             raise HTTPException(404, "release not found")
         return rel
-
-    # -- front-end (production build) --------------------------------------
-    if web_dist.is_dir():
-        app.mount("/assets", StaticFiles(directory=web_dist / "assets"), name="assets")
-
-        @app.get("/{path:path}", include_in_schema=False)
-        def spa(path: str):
-            f = (web_dist / path).resolve()
-            if path and f.is_file() and web_dist.resolve() in f.parents:
-                return FileResponse(f)
-            return FileResponse(web_dist / "index.html")  # client-side routes
 
     # Last, once everything a job might use exists: resume runs interrupted by a restart,
     for pending in store.pending_identify():

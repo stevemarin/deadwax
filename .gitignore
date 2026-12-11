@@ -9,6 +9,10 @@ __pycache__/
 *.sqlite-*
 web/node_modules/
 web/dist/
+web/.next/
+web/next-env.d.ts
+web/test-results/
+web/playwright-report/
 web/*.tsbuildinfo
 
 .env

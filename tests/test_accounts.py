@@ -22,7 +22,6 @@ def make_app(tmp_path, db):
         app = create_app(
             data_dir=tmp_path,
             discogs_path=path,
-            web_dist=tmp_path / "nope",
             auth=auth,
             owner_email=owner_email,
             mailer=mailer,

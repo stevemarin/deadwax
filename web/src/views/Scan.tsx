@@ -1,5 +1,8 @@
+"use client";
+
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   api,
   identifying,
@@ -101,7 +104,7 @@ const plain = ({ x0, y0, x1, y1, kind }: Found) => ({ x0, y0, x1, y1, kind: kind
  * Photos wait on the phone until they're uploaded, so a bad connection loses nothing.
  */
 export default function Scan() {
-  const navigate = useNavigate();
+  const router = useRouter();
   const [stage, setStage] = useState<Stage>("covers");
   const [me, setMe] = useMe();
   const [asking, setAsking] = useState<null | boolean>(null); // library? while consent is asked
@@ -405,7 +408,7 @@ export default function Scan() {
     const rec = queue?.records.find((r) => r.id === want.qid);
     if (rec?.state === "sent") {
       navigateWhenSent.current = null;
-      navigate(`/items/${want.itemId}`);
+      router.push(`/items/${want.itemId}`);
     }
   }, [queue]);
 
@@ -462,7 +465,7 @@ export default function Scan() {
   return (
     <div className="page">
       <header className="topbar">
-        <Link to="/" className="back" aria-label="Back to collection">
+        <Link href="/" className="back" aria-label="Back to collection">
           ‹
         </Link>
         <h2>
@@ -1174,7 +1177,7 @@ function BatchRow({
   return (
     <li>
       {rec.itemId && rec.state === "sent" ? (
-        <Link to={`/items/${rec.itemId}`} className="batch-link">
+        <Link href={`/items/${rec.itemId}`} className="batch-link">
           {body}
         </Link>
       ) : (

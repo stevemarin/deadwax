@@ -199,8 +199,8 @@ export default function RunoutEntry({
         ))}
       </div>
       <p className="muted small" style={{ margin: 0 }}>
-        Everything etched or stamped in the dead wax, symbols too. It doesn't have to be exact: use ?
-        for a character you can't make out{itemId ? ", or tap a match Discogs lists" : ""}.
+        Everything etched or stamped in the dead wax, symbols too. It doesn't have to be exact: use
+        ? for a character you can't make out{itemId ? ", or tap a match Discogs lists" : ""}.
       </p>
     </div>
   );

@@ -12,7 +12,7 @@ extraction (barcode decode + Claude vision) → mobile web app.
 ```bash
 make install          # Python + web deps
 make dev              # dev: UI http://localhost:5173 (hot reload) + API :8000
-make start            # background: build UI, serve UI + API on http://localhost:8000
+make start            # background: build UI, serve on http://localhost:8000 (API behind it)
 make stop
 ```
 
@@ -20,8 +20,9 @@ make stop
   and `data/photos/` — separate from the Discogs DB, so monthly rebuilds never touch it.
   Uploaded photos are rotated per EXIF, re-encoded without metadata (no GPS), and
   kept at full resolution plus a thumbnail.
-- Front-end: Vite + React + TypeScript (`web/`), mobile-first, installable to the iPhone
-  home screen (Share → Add to Home Screen).
+- Front-end: Next.js + React + TypeScript (`web/`), mobile-first, installable to the iPhone
+  home screen (Share → Add to Home Screen). Next forwards `/api` and `/photos` to FastAPI,
+  so the browser talks to one origin. Browser tests: `make web-e2e` (Playwright).
 - Flow today: guided capture (front, back, labels, extra sides, gatefold, runouts) →
   manual Discogs search (barcode / catno / artist + title) → confirm. Automatic
   identification from the photos is the next piece.
