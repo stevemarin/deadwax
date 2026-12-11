@@ -1,0 +1,26 @@
+# The app (`make serve`): Next.js on :8000, the API behind it on 127.0.0.1:8001.
+# A template: `make install-service` fills in @USER@, @DIR@ and @PATH@ and installs it.
+[Unit]
+Description=Deadwax (vinyl collection app)
+# Postgres runs in Docker (docker-compose.yml); `make serve` waits for it.
+Wants=network-online.target docker.service
+After=network-online.target docker.service
+
+[Service]
+Type=simple
+User=@USER@
+WorkingDirectory=@DIR@
+# uv and node are often installed per user (~/.local/bin, nvm): systemd doesn't read
+# the shell profile, so the PATH from install time is written in here.
+Environment=PATH=@PATH@
+# Builds the web UI, then runs both servers; the Makefile reads .env.
+ExecStart=/usr/bin/make --no-print-directory serve
+# Identify jobs left queued or running resume on start, so a restart loses nothing.
+Restart=on-failure
+RestartSec=10
+# Stop both servers (make, uvicorn, node): the whole cgroup.
+KillMode=control-group
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target

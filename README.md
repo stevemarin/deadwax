@@ -34,6 +34,9 @@ to your devices). Same-Wi-Fi alternative: set `networkingMode=mirrored` in
 `%UserProfile%\.wslconfig`, restart WSL, mallow port 8000 in Windows Firewall, and open
 `http://<windows-lan-ip>:8000`.
 
+**Self-hosting.** To run it at home on a spare Linux machine (on at boot, reached through
+Tailscale, nightly backups): [docs/deploy-laptop.md](docs/deploy-laptop.md).
+
 ## Discogs data
 
 Monthly CC0 dumps from <https://data.discogs.com/> (releases ~10.6 GB gzipped,

@@ -1,0 +1,15 @@
+# One backup run (deploy/backup.sh). Started by deadwax-backup.timer; a template like
+# deadwax.service (`make install-service`).
+[Unit]
+Description=Deadwax backup (collection, photos, keys)
+Wants=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+User=@USER@
+WorkingDirectory=@DIR@
+Environment=PATH=@PATH@
+ExecStart=/usr/bin/make --no-print-directory backup
+Nice=10
+IOSchedulingClass=idle

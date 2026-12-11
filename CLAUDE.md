@@ -20,6 +20,8 @@ src/deadwax/identify/   photos -> release: records found in group photos locally
                       OpenCV; detect = Claude fallback); Claude reads covers once (extract);
                       barcodes (zxing) + reading + typed runouts -> match/score (local)
                       -> pressing groups and questions from the Discogs data (pressings.py)
+deploy/               self-hosting: backup.sh (collection DB, photos, keys -> BACKUP_DEST),
+                      systemd unit templates (docs/deploy-laptop.md)
 web/                  Next.js (App Router) + React + TypeScript front-end (PWA-ish, iPhone
                       home screen): routes in web/src/app/ are thin wrappers around client
                       screens in web/src/views/ (not src/pages/: Next would read that as its
@@ -49,6 +51,9 @@ Use the Makefile (`make help` lists everything):
 - `make web-e2e` — Playwright browser tests against a running app (`make dev` first).
   `make start JOB=update` runs a data refresh alongside; `make status`, `make logs JOB=...`.
 - `make download` / `make build` / `make update` / `make sample LIMIT=...` — Discogs data.
+- `make install-service` / `make backup` — self-hosting on a spare Linux machine
+  (`docs/deploy-laptop.md`): systemd units for the app and a nightly backup of what
+  can't be rebuilt (collection DB, photos, `secret.key`, `.env`) to `BACKUP_DEST`.
 - `make thin` — serving copy of the Discogs DB for deployment (`discogs/thin.py`): vinyl
   releases and only the tables the app reads → `data/db/serving.sqlite`. Point the app at
   it with `DEADWAX_DISCOGS`. The full DB stays the source of truth; a feature that needs a

@@ -37,7 +37,7 @@ WORKERS_ARG := $(if $(WORKERS),--workers $(WORKERS))
 .PHONY: help db-ready install web-install test test-pg test-fast fmt check list \
         download download-releases build build-no-fts sample update signatures musicbrainz thin stats \
         api web dev web-build serve web-e2e \
-        start stop stop-all status logs \
+        start stop stop-all status logs backup install-service uninstall-service \
         clean clean-partial clean-db clean-dumps distclean pg-up pg-down pg-psql pg-migrate
 
 help: ## Show this help
@@ -182,6 +182,29 @@ status: ## Show background jobs and their last log line
 
 logs: ## Follow the log of JOB (default: serve)
 	@tail -f $(LOG)
+
+# --- self-hosting (docs/deploy-laptop.md) ------------------------------------
+
+backup: ## Back up the collection DB, photos and keys to BACKUP_DEST (deploy/backup.sh)
+	@bash deploy/backup.sh
+
+# systemd doesn't read the shell profile, so the PATH (uv, node from nvm) is fixed here.
+SERVICE_PATH := $(dir $(shell command -v $(UV))):$(dir $(shell command -v node)):/usr/local/bin:/usr/bin:/bin
+SYSTEMD_DIR  := /etc/systemd/system
+
+install-service: ## Install + start the systemd services: the app, and a nightly backup (sudo)
+	@for f in deadwax.service deadwax-backup.service deadwax-backup.timer; do \
+	  sed -e 's|@USER@|$(USER)|g' -e 's|@DIR@|$(CURDIR)|g' -e 's|@PATH@|$(SERVICE_PATH)|g' \
+	    deploy/systemd/$$f | sudo tee $(SYSTEMD_DIR)/$$f >/dev/null && echo "installed $(SYSTEMD_DIR)/$$f"; \
+	done
+	sudo systemctl daemon-reload
+	sudo systemctl enable --now deadwax.service deadwax-backup.timer
+	@echo "app: systemctl status deadwax / journalctl -u deadwax -f"
+
+uninstall-service: ## Stop and remove the systemd services (data is kept)
+	-sudo systemctl disable --now deadwax.service deadwax-backup.timer
+	sudo rm -f $(addprefix $(SYSTEMD_DIR)/,deadwax.service deadwax-backup.service deadwax-backup.timer)
+	sudo systemctl daemon-reload
 
 # --- cleanup -----------------------------------------------------------------
 

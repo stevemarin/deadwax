@@ -220,3 +220,14 @@ reasons. When a decision changes, add a dated entry here rather than rewriting t
   runouts with a symbol/stamp palette.
 - Tabled: runout photos; better runout models; recommendations; comparing with friends.
 - Not doing: owner-count weighting (above); Kubernetes (one server is enough).
+
+## Hosting (2026-12-11)
+
+- **Self-hosted at home first**, on a spare Linux laptop behind Tailscale
+  (`docs/deploy-laptop.md`). Vercel can't host the API: the 13 GB serving DB, local
+  photo files, the identify thread pool that keeps working after a response, and
+  minutes-long Claude reads don't fit serverless functions. Filtering the DB further
+  saves a few GB at most without hurting matching, so it doesn't change that.
+- **Backups mirror photo deletions** (rsync `--delete`): account deletion is a hard delete
+  on the privacy page, and a backup that kept the photos would break that. Database dumps
+  are kept `BACKUP_KEEP_DAYS` (14) days. The Discogs DB isn't backed up (rebuildable).

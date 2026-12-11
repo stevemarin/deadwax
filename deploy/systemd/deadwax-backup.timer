@@ -1,0 +1,11 @@
+[Unit]
+Description=Nightly Deadwax backup
+
+[Timer]
+OnCalendar=*-*-* 03:30
+# The laptop was off at 03:30: run when it's back.
+Persistent=true
+RandomizedDelaySec=10m
+
+[Install]
+WantedBy=timers.target
