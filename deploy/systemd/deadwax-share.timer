@@ -1,5 +1,5 @@
 [Unit]
-Description=Hourly rebuild of the Deadwax share page
+Description=Daily rebuild of the Deadwax share page
 
 [Timer]
 OnCalendar=daily

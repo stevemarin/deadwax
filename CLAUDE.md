@@ -58,7 +58,7 @@ Use the Makefile (`make help` lists everything):
   can't be rebuilt (collection DB, photos, `secret.key`, `.env`) to `BACKUP_DEST`.
 - `make share` / `make share-off` — a read-only static page of the owner's collection
   (`api/share.py`, `deadwax-share`) in `data/share/<token>/`, for `tailscale funnel`;
-  rebuilt hourly by `deadwax-share.timer`. Public fields and one cover thumbnail only:
+  rebuilt daily by `deadwax-share.timer`. Public fields and one cover thumbnail only:
   never values, grades, notes, runouts, other photos or originals.
 - `make thin` — serving copy of the Discogs DB for deployment (`discogs/thin.py`): vinyl
   releases and only the tables the app reads → `data/db/serving.sqlite`. Point the app at

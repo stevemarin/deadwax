@@ -193,7 +193,7 @@ SHARE_ARGS ?=
 share: ## Build/refresh the read-only share page in data/share (SHARE_ARGS="--new-link" etc.)
 	$(UV) run deadwax-share $(SHARE_ARGS)
 
-share-off: ## Take the share page down: stop the funnel and the hourly rebuild, delete the page
+share-off: ## Take the share page down: stop the funnel and the daily rebuild, delete the page
 	-sudo tailscale funnel --https=8443 off
 	-sudo systemctl disable --now deadwax-share.timer 2>/dev/null
 	$(UV) run deadwax-share --off

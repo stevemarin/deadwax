@@ -3,7 +3,7 @@ your tailnet (docs/deploy-laptop.md, "Sharing your collection").
 
 Static on purpose: `tailscale funnel` serves the folder as files, and no app code runs
 for visitors, so there's nothing to sign in to, change or spend. It's rebuilt every
-hour (deadwax-share.timer), or now with `make share`.
+day (deadwax-share.timer), or now with `make share`.
 
 What's in it: artist, title, year, label, catalogue number, country, level (album /
 edition / pressing), a Discogs link, and one cover thumbnail per record (the front,

@@ -142,7 +142,7 @@ group photos or full-size originals.
 
 ```bash
 make share                                   # builds data/share/, prints the link
-sudo systemctl enable --now deadwax-share.timer   # rebuild it every hour
+sudo systemctl enable --now deadwax-share.timer   # rebuild it every day
 sudo tailscale funnel --bg --https=8443 "$PWD/data/share"
 tailscale funnel status
 ```
@@ -155,17 +155,17 @@ Funnel address can take a few minutes to resolve the first time.
 The token in the link is the only protection: anyone who has the link can see the page,
 and nobody can guess it. Search engines are asked not to index it.
 
-- **Refresh now** (instead of waiting for the hour): `make share`.
+- **Refresh now** (instead of waiting for the nightly rebuild): `make share`.
 - **A new link** (the old one stops working): `make share SHARE_ARGS=--new-link`.
 - **A different heading:** `make share SHARE_ARGS='--title "My records"'`.
-- **Take it down:** `make share-off` (stops the funnel and the hourly rebuild, deletes the
+- **Take it down:** `make share-off` (stops the funnel and the daily rebuild, deletes the
   page and its link).
 
-**How often it's rebuilt:** `OnCalendar=hourly` in `deploy/systemd/deadwax-share.timer`
-(plus once 5 minutes after boot). For every 15 minutes use `*:0/15`; for once a day,
-`*-*-* 04:00`. Edits take effect after `make install-service`;
-`systemctl list-timers deadwax-share` shows the next run, `journalctl -u deadwax-share`
-the last ones.
+**How often it's rebuilt:** `OnCalendar=daily` (midnight) in
+`deploy/systemd/deadwax-share.timer`, plus once 5 minutes after boot. For every hour use
+`hourly`; for every 15 minutes, `*:0/15`; for a set time, `*-*-* 04:00`. Edits take
+effect after `make install-service`; `systemctl list-timers deadwax-share` shows the
+next run, `journalctl -u deadwax-share` the last ones.
 
 If you ran `make install-service` before sharing existed, run it again to install
 `deadwax-share.timer`.
