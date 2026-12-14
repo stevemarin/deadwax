@@ -2,7 +2,7 @@
 Description=Hourly rebuild of the Deadwax share page
 
 [Timer]
-OnCalendar=hourly
+OnCalendar=daily
 OnBootSec=5min
 RandomizedDelaySec=2m
 
