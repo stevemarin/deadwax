@@ -16,3 +16,7 @@ web/playwright-report/
 web/*.tsbuildinfo
 
 .env
+# secrets: .env and its variants anywhere (Next.js reads web/.env.local too)
+.env.*
+!.env.example
+.claude/settings.local.json
