@@ -37,7 +37,7 @@ work on it from your PC over ssh.
 4. Once Tailscale is up (step 2 below, with `sudo tailscale up --ssh`), use
    `ssh you@<laptop>` from anywhere on your tailnet instead of the home IP.
 5. Turn the screen off when idle: add `consoleblank=60` to `GRUB_CMDLINE_LINUX_DEFAULT`
-   in `/etc/default/grub`, then `sudo update-grub`. With the lid setting in step 7, the
+   in `/etc/default/grub`, then `sudo update-grub`. With the lid setting in step 8, the
    laptop can sit closed on a shelf.
 6. Security updates without remembering: `sudo apt install unattended-upgrades`.
 
@@ -81,7 +81,7 @@ This runs `deploy/push-to-server.sh`, which copies:
   has no `.env` yet. If it has one, the script only says what doesn't match.
 
 The app must be stopped on the laptop while it runs (`sudo systemctl stop deadwax`). For
-a new Discogs month later, `SKIP_COLLECTION=1` copies only the database (step 7).
+a new Discogs month later, `SKIP_COLLECTION=1` copies only the database (step 8).
 
 Try it once in the foreground: `make serve`, then open `http://<laptop>:8000`. The
 first start builds the web UI, so it takes a minute or two. Stop it with Ctrl-C.
@@ -126,7 +126,43 @@ sudo ufw allow in on tailscale0
 sudo ufw enable
 ```
 
-## 6. Backups
+## 6. Sharing your collection (read-only)
+
+To show your collection to people who aren't on your tailnet, `make share` builds a
+read-only web page of it, and Tailscale Funnel puts that one folder on the internet. No
+app code runs for visitors: they get plain files, with nothing to sign in to or change.
+The app itself stays tailnet-only.
+
+The page shows artist, title, year, label, catalogue number, country, the level (album
+/ edition / pressing), a Discogs link and one cover thumbnail per record, with a search
+box. It never shows your prices, value, grades, rating, notes, runouts, other photos,
+group photos or full-size originals.
+
+```bash
+make share                                   # builds data/share/, prints the link
+sudo systemctl enable --now deadwax-share.timer   # rebuild it every hour
+sudo tailscale funnel --bg --https=8443 "$PWD/data/share"
+tailscale funnel status
+```
+
+The first `tailscale funnel` prints a link to allow Funnel for this machine in the
+Tailscale admin console; open it, then run the command again. The page is then at the
+link `make share` printed: `https://<laptop>.<tailnet>.ts.net:8443/<token>/`. A new
+Funnel address can take a few minutes to resolve the first time.
+
+The token in the link is the only protection: anyone who has the link can see the page,
+and nobody can guess it. Search engines are asked not to index it.
+
+- **Refresh now** (instead of waiting for the hour): `make share`.
+- **A new link** (the old one stops working): `make share SHARE_ARGS=--new-link`.
+- **A different heading:** `make share SHARE_ARGS='--title "My records"'`.
+- **Take it down:** `make share-off` (stops the funnel and the hourly rebuild, deletes the
+  page and its link).
+
+If you ran `make install-service` before sharing existed, run it again to install
+`deadwax-share.timer`.
+
+## 7. Backups
 
 The collection database, the photos and the keys exist only on the laptop, so back them
 up somewhere else. Set the destination in `.env`:
@@ -171,7 +207,7 @@ sudo systemctl start deadwax
 
 (With an ssh destination, first copy the files from there with `rsync`.)
 
-## 7. Keeping it running
+## 8. Keeping it running
 
 - **Lid closed:** stop the laptop from sleeping. In `/etc/systemd/logind.conf`, set
   `HandleLidSwitch=ignore` and `HandleLidSwitchExternalPower=ignore`, then

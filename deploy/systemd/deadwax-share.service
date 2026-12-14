@@ -1,0 +1,14 @@
+# Rebuild the read-only share page (src/deadwax/api/share.py). Started by
+# deadwax-share.timer; a template like deadwax.service (`make install-service`).
+[Unit]
+Description=Deadwax share page rebuild
+Wants=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+User=@USER@
+WorkingDirectory=@DIR@
+Environment=PATH=@PATH@
+ExecStart=/usr/bin/make --no-print-directory share
+Nice=10

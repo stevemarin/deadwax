@@ -1,0 +1,10 @@
+[Unit]
+Description=Hourly rebuild of the Deadwax share page
+
+[Timer]
+OnCalendar=hourly
+OnBootSec=5min
+RandomizedDelaySec=2m
+
+[Install]
+WantedBy=timers.target

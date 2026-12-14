@@ -37,7 +37,7 @@ WORKERS_ARG := $(if $(WORKERS),--workers $(WORKERS))
 .PHONY: help db-ready install web-install test test-pg test-fast fmt check list \
         download download-releases build build-no-fts sample update signatures musicbrainz thin stats \
         api web dev web-build serve web-e2e \
-        start stop stop-all status logs backup push-to-server install-service uninstall-service \
+        start stop stop-all status logs backup share share-off push-to-server install-service uninstall-service \
         clean clean-partial clean-db clean-dumps distclean pg-up pg-down pg-psql pg-migrate
 
 help: ## Show this help
@@ -188,6 +188,16 @@ logs: ## Follow the log of JOB (default: serve)
 backup: ## Back up the collection DB, photos and keys to BACKUP_DEST (deploy/backup.sh)
 	@bash deploy/backup.sh
 
+# The read-only share page (src/deadwax/api/share.py; docs/deploy-laptop.md, "Sharing").
+SHARE_ARGS ?=
+share: ## Build/refresh the read-only share page in data/share (SHARE_ARGS="--new-link" etc.)
+	$(UV) run deadwax-share $(SHARE_ARGS)
+
+share-off: ## Take the share page down: stop the funnel and the hourly rebuild, delete the page
+	-sudo tailscale funnel --https=8443 off
+	-sudo systemctl disable --now deadwax-share.timer 2>/dev/null
+	$(UV) run deadwax-share --off
+
 HOST ?=
 push-to-server: ## Copy the Discogs serving DB + your collection to HOST=user@host (deploy/push-to-server.sh)
 	@bash deploy/push-to-server.sh "$(HOST)"
@@ -195,9 +205,10 @@ push-to-server: ## Copy the Discogs serving DB + your collection to HOST=user@ho
 # systemd doesn't read the shell profile, so the PATH (uv, node from nvm) is fixed here.
 SERVICE_PATH := $(dir $(shell command -v $(UV))):$(dir $(shell command -v node)):/usr/local/bin:/usr/bin:/bin
 SYSTEMD_DIR  := /etc/systemd/system
+UNITS        := deadwax.service deadwax-backup.service deadwax-backup.timer deadwax-share.service deadwax-share.timer
 
 install-service: ## Install + start the systemd services: the app, and a nightly backup (sudo)
-	@for f in deadwax.service deadwax-backup.service deadwax-backup.timer; do \
+	@for f in $(UNITS); do \
 	  sed -e 's|@USER@|$(USER)|g' -e 's|@DIR@|$(CURDIR)|g' -e 's|@PATH@|$(SERVICE_PATH)|g' \
 	    deploy/systemd/$$f | sudo tee $(SYSTEMD_DIR)/$$f >/dev/null && echo "installed $(SYSTEMD_DIR)/$$f"; \
 	done
@@ -206,8 +217,8 @@ install-service: ## Install + start the systemd services: the app, and a nightly
 	@echo "app: systemctl status deadwax / journalctl -u deadwax -f"
 
 uninstall-service: ## Stop and remove the systemd services (data is kept)
-	-sudo systemctl disable --now deadwax.service deadwax-backup.timer
-	sudo rm -f $(addprefix $(SYSTEMD_DIR)/,deadwax.service deadwax-backup.service deadwax-backup.timer)
+	-sudo systemctl disable --now deadwax.service deadwax-backup.timer deadwax-share.timer
+	sudo rm -f $(addprefix $(SYSTEMD_DIR)/,$(UNITS))
 	sudo systemctl daemon-reload
 
 # --- cleanup -----------------------------------------------------------------

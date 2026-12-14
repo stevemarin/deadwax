@@ -24,6 +24,7 @@ dependencies = [
 
 [project.scripts]
 deadwax-data = "deadwax.discogs.cli:main"
+deadwax-share = "deadwax.api.share:main"
 
 [dependency-groups]
 dev = [

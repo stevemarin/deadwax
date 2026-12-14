@@ -231,3 +231,12 @@ reasons. When a decision changes, add a dated entry here rather than rewriting t
 - **Backups mirror photo deletions** (rsync `--delete`): account deletion is a hard delete
   on the privacy page, and a backup that kept the photos would break that. Database dumps
   are kept `BACKUP_KEEP_DAYS` (14) days. The Discogs DB isn't backed up (rebuildable).
+- **Read-only sharing is a static page** (2026-12-14, `api/share.py`): the owner's
+  collection as plain HTML and cover thumbnails in `data/share/<token>/`, put on the
+  internet with `tailscale funnel`; the app stays tailnet-only. No app code runs for
+  visitors, so there's nothing to sign in to, change or spend. The unguessable token is
+  the only access control ("anyone with the link"); `no-referrer` keeps it from leaking
+  through the Discogs links, and the served folder's root is a blank page so it can't
+  be listed. It shows public fields only: never values, grades, notes, runouts, group
+  photos or originals. It isn't the roadmap's "shared/public collections" (other users'
+  collections, with moderation): it's one owner showing their own records.

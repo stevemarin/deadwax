@@ -65,7 +65,13 @@ from deadwax.identify.service import identify, read_items, readable, readings_of
 
 from . import discogs_account as dga
 from . import export, mail, record_level, report
-from .accounts import SESSION_TTL, Accounts, TooManyRequests, normalize_email
+from .accounts import (
+    PLACEHOLDER_OWNER,
+    SESSION_TTL,
+    Accounts,
+    TooManyRequests,
+    normalize_email,
+)
 from .db import Database
 from .discogs_db import DiscogsDB, NotBuilt
 from .images import BadImage, clear_crop, cut_out, normalize_box, save_crop, save_upload
@@ -88,9 +94,6 @@ SESSION_COOKIE = "deadwax_session"
 # The cookie name from when the app was called Crate: still accepted, so a phone signed
 # in before the rename stays signed in until the session expires.
 OLD_SESSION_COOKIE = "crate_session"
-# The owner account before DEADWAX_OWNER_EMAIL is set. ".invalid" can never receive mail,
-# so nobody can sign in as it.
-PLACEHOLDER_OWNER = "owner@deadwax.invalid"
 PHOTO_NAME = re.compile(r"^[A-Za-z0-9]+(_thumb|_crop|_strip|_stripc)?\.jpg$")
 
 

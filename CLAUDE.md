@@ -22,6 +22,7 @@ src/deadwax/identify/   photos -> release: records found in group photos locally
                       -> pressing groups and questions from the Discogs data (pressings.py)
 deploy/               self-hosting: backup.sh (collection DB, photos, keys -> BACKUP_DEST),
                       push-to-server.sh (serving DB + collection from the PC to the server),
+                      the share page's timer (api/share.py)
                       systemd unit templates (docs/deploy-laptop.md)
 web/                  Next.js (App Router) + React + TypeScript front-end (PWA-ish, iPhone
                       home screen): routes in web/src/app/ are thin wrappers around client
@@ -55,6 +56,10 @@ Use the Makefile (`make help` lists everything):
 - `make install-service` / `make backup` — self-hosting on a spare Linux machine
   (`docs/deploy-laptop.md`): systemd units for the app and a nightly backup of what
   can't be rebuilt (collection DB, photos, `secret.key`, `.env`) to `BACKUP_DEST`.
+- `make share` / `make share-off` — a read-only static page of the owner's collection
+  (`api/share.py`, `deadwax-share`) in `data/share/<token>/`, for `tailscale funnel`;
+  rebuilt hourly by `deadwax-share.timer`. Public fields and one cover thumbnail only:
+  never values, grades, notes, runouts, other photos or originals.
 - `make thin` — serving copy of the Discogs DB for deployment (`discogs/thin.py`): vinyl
   releases and only the tables the app reads → `data/db/serving.sqlite`. Point the app at
   it with `DEADWAX_DISCOGS`. The full DB stays the source of truth; a feature that needs a

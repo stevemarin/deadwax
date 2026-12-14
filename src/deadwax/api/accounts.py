@@ -67,6 +67,11 @@ class LoginRequest:
     code: str  # 6 digits, typed into the app
 
 
+# The owner account before DEADWAX_OWNER_EMAIL is set. ".invalid" can never receive mail,
+# so nobody can sign in as it.
+PLACEHOLDER_OWNER = "owner@deadwax.invalid"
+
+
 class TooManyRequests(Exception):
     pass
 
