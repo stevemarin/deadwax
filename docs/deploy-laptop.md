@@ -92,16 +92,18 @@ first start builds the web UI, so it takes a minute or two. Stop it with Ctrl-C.
 make install-service
 ```
 
-This installs and starts three systemd units (templates in `deploy/systemd/`):
+This installs the systemd units (templates in `deploy/systemd/`) and starts two of them:
 `deadwax.service` (the app, restarted if it crashes, started after Docker on boot) and
 `deadwax-backup.timer` / `.service` (a backup every night at 03:30, or at the next start
-if the laptop was off). Postgres comes back on its own (`restart: unless-stopped`).
+if the laptop was off). `deadwax-share.timer` / `.service` (the share page, step 6) is
+installed but stays off until you turn sharing on. Postgres comes back on its own (`restart: unless-stopped`).
 Identify jobs that were queued or running when the laptop went down resume on start.
 
 ```bash
 systemctl status deadwax           # running?
 journalctl -u deadwax -f           # the app's log
 journalctl -u deadwax-backup       # last backups
+journalctl -u deadwax-share        # share page rebuilds (step 6)
 make uninstall-service             # remove the units (data is kept)
 ```
 
@@ -158,6 +160,12 @@ and nobody can guess it. Search engines are asked not to index it.
 - **A different heading:** `make share SHARE_ARGS='--title "My records"'`.
 - **Take it down:** `make share-off` (stops the funnel and the hourly rebuild, deletes the
   page and its link).
+
+**How often it's rebuilt:** `OnCalendar=hourly` in `deploy/systemd/deadwax-share.timer`
+(plus once 5 minutes after boot). For every 15 minutes use `*:0/15`; for once a day,
+`*-*-* 04:00`. Edits take effect after `make install-service`;
+`systemctl list-timers deadwax-share` shows the next run, `journalctl -u deadwax-share`
+the last ones.
 
 If you ran `make install-service` before sharing existed, run it again to install
 `deadwax-share.timer`.

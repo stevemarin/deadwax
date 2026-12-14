@@ -37,6 +37,11 @@ to your devices). Same-Wi-Fi alternative: set `networkingMode=mirrored` in
 **Self-hosting.** To run it at home on a spare Linux machine (on at boot, reached through
 Tailscale, nightly backups): [docs/deploy-laptop.md](docs/deploy-laptop.md).
 
+**Sharing.** `make share` builds a read-only web page of your collection (no prices,
+grades, notes or full-size photos) behind an unguessable link, for people who aren't on
+your tailnet; `tailscale funnel` serves it. See
+[docs/deploy-laptop.md](docs/deploy-laptop.md#6-sharing-your-collection-read-only).
+
 ## Discogs data
 
 Monthly CC0 dumps from <https://data.discogs.com/> (releases ~10.6 GB gzipped,

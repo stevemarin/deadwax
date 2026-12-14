@@ -278,4 +278,6 @@ tie.
   Discogs needs a mapping. Commercial use is paid.
 - iPad layout; Mac via Catalyst or the web app.
 - Dealer features: bulk grading help, listing export.
-- Shared/public collections (brings the user-generated content rules with it).
+- Shared/public collections (brings the user-generated content rules with it). Today the
+  owner of a self-hosted server can publish a static read-only page of their own
+  collection (`make share`, docs/deploy-laptop.md); that isn't this.
